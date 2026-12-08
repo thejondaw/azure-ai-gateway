@@ -1,0 +1,248 @@
+---
+# One-time Azure & GitHub setup: providers, state storage, global layer (Terraform), GitHub environment, variables, rules
+# Idempotent. Dry run: make bootstrap-check. Run: make bootstrap ALERT_EMAIL=you@example.com
+- name: Bootstrap AI platform
+  hosts: localhost
+  connection: local
+  gather_facts: false
+
+  vars:
+    repo_root: "{{ playbook_dir }}/.."
+    global_dir: "{{ repo_root }}/terraform/live/global"
+    # Region - ONE place: terraform/live/global/terraform.tfvars
+    location: "{{ lookup('ansible.builtin.file', global_dir + '/terraform.tfvars') | regex_search('location *= *\"([a-z0-9]+)\"', '\\1') | first }}"
+    state_rg: rg-aigw-tfstate # Same as every backend.tf
+    resource_tags: { project: azure-ai-gateway, cost-center: platform, managed-by: ansible }
+    providers_required:
+      - Microsoft.CognitiveServices
+      - Microsoft.ApiManagement
+      - Microsoft.Search
+      - Microsoft.App
+      - Microsoft.Storage
+      - Microsoft.Network
+      - Microsoft.Insights
+      - Microsoft.OperationalInsights
+      - Microsoft.AlertsManagement
+      - Microsoft.ManagedIdentity
+      - Microsoft.Consumption
+      - Microsoft.PolicyInsights
+    blob_data_contributor: ba92f5b4-2d11-453d-a403-e96b0029c9fe
+    alert_email: ""
+
+  environment:
+    ANSIBLE_AZURE_AUTH_SOURCE: cli # Your az login - NO service principal
+
+  tasks:
+    - name: Read Azure login
+      ansible.builtin.command: az account show -o json
+      register: account_raw
+      changed_when: false
+      check_mode: false
+
+    - name: Read signed-in user & GitHub repository
+      ansible.builtin.command: "{{ item }}"
+      loop:
+        - az ad signed-in-user show --query id -o tsv
+        - gh repo view --json nameWithOwner --jq .nameWithOwner
+      register: whoami
+      changed_when: false
+      check_mode: false
+
+    - name: Set facts
+      ansible.builtin.set_fact:
+        subscription_id: "{{ (account_raw.stdout | from_json).id }}"
+        tenant_id: "{{ (account_raw.stdout | from_json).tenantId }}"
+        user_id: "{{ whoami.results[0].stdout }}"
+        repo: "{{ whoami.results[1].stdout }}"
+        state_account: "{{ account_name }}"
+        state_account_id: "{{ rg_id }}/providers/Microsoft.Storage/storageAccounts/{{ account_name }}"
+      vars:
+        rg_id: "/subscriptions/{{ (account_raw.stdout | from_json).id }}/resourceGroups/{{ state_rg }}"
+        account_name: "sttfaigw{{ ((account_raw.stdout | from_json).id | hash('sha1'))[:12] }}"
+
+    # GitHub immutable subject repo:<owner>@<id>/<repo>@<id> if enabled, else repo:<owner>/<repo>
+    - name: Read GitHub OIDC subject
+      ansible.builtin.command: gh api "repos/{{ repo }}/actions/oidc/customization/sub" --jq '.sub_claim_prefix // empty'
+      register: oidc
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    # Re-run without ALERT_EMAIL keeps existing receiver
+    - name: Read existing alert email
+      ansible.builtin.command: >-
+        az monitor action-group show -g rg-aigw-global -n ag-aigw-alerts --query 'emailReceivers[0].emailAddress' -o tsv
+      register: existing_email
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      when: alert_email | length == 0
+
+    - name: Summary
+      ansible.builtin.debug:
+        msg:
+          - "Subscription {{ (account_raw.stdout | from_json).name }} ({{ subscription_id }})"
+          - "Repository {{ repo }}, OIDC subject {{ oidc_subject }}"
+          - "State {{ state_rg }}/{{ state_account }} in {{ location }}"
+          - "Alert email: {{ 'set' if email | length > 0 else 'NONE - no email alerts' }}"
+      vars:
+        oidc_subject: "{{ oidc.stdout | default('', true) or 'repo:' + repo }}"
+        email: "{{ alert_email or existing_email.stdout | default('') }}"
+
+    # CI can't register providers - its rights are scoped to resource group
+    - name: Read resource providers
+      ansible.builtin.command: az provider show -n {{ item }} --query registrationState -o tsv
+      loop: "{{ providers_required }}"
+      register: provider_state
+      changed_when: false
+      check_mode: false
+
+    - name: Register resource providers
+      ansible.builtin.command: az provider register -n {{ item.item }}
+      loop: "{{ provider_state.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+      when: item.stdout != 'Registered'
+      changed_when: true
+
+    - name: State resource group
+      azure.azcollection.azure_rm_resourcegroup:
+        name: "{{ state_rg }}"
+        location: "{{ location }}"
+        tags: "{{ resource_tags }}"
+
+    - name: Read state storage account
+      azure.azcollection.azure_rm_storageaccount_info:
+        resource_group: "{{ state_rg }}"
+        name: "{{ state_account }}"
+      register: state_info
+      check_mode: false
+
+    # Dry run on empty subscription: state doesn't exist yet - skip what needs it
+    - name: Set state existence
+      ansible.builtin.set_fact:
+        state_ready: "{{ not ansible_check_mode or state_info.storageaccounts | length > 0 }}"
+
+    - name: State storage account - Entra ID ONLY, NO shared keys
+      when: state_ready | bool
+      azure.azcollection.azure_rm_storageaccount:
+        resource_group: "{{ state_rg }}"
+        name: "{{ state_account }}"
+        location: "{{ location }}"
+        account_type: Standard_LRS
+        kind: StorageV2
+        https_only: true
+        minimum_tls_version: TLS1_2
+        allow_blob_public_access: false
+        allow_shared_key_access: false
+        tags: "{{ resource_tags }}"
+
+    - name: State versioning & soft delete
+      when: state_ready | bool
+      azure.azcollection.azure_rm_resource:
+        resource_group: "{{ state_rg }}"
+        provider: Storage
+        resource_type: storageAccounts
+        resource_name: "{{ state_account }}"
+        subresource:
+          - type: blobServices
+            name: default
+        api_version: "2024-01-01"
+        idempotency: true
+        body:
+          properties:
+            isVersioningEnabled: true
+            deleteRetentionPolicy: { enabled: true, days: 14 }
+
+    # Management plane - NO data-plane role propagation wait
+    - name: State container
+      when: state_ready | bool
+      azure.azcollection.azure_rm_resource:
+        resource_group: "{{ state_rg }}"
+        provider: Storage
+        resource_type: storageAccounts
+        resource_name: "{{ state_account }}"
+        subresource:
+          - type: blobServices
+            name: default
+          - type: containers
+            name: tfstate
+        api_version: "2024-01-01"
+        idempotency: true
+        body:
+          properties:
+            publicAccess: None
+
+    - name: You may read & write state
+      when: state_ready | bool
+      azure.azcollection.azure_rm_roleassignment:
+        scope: "{{ state_account_id }}"
+        assignee_object_id: "{{ user_id }}"
+        role_definition_id: "/subscriptions/{{ subscription_id }}/providers/Microsoft.Authorization/roleDefinitions/{{ blob_data_contributor }}"
+
+    # Check mode = terraform plan
+    - name: Global layer (Terraform)
+      when: state_ready | bool
+      community.general.terraform:
+        project_path: "{{ global_dir }}"
+        state: present
+        force_init: true
+        init_reconfigure: true
+        backend_config:
+          storage_account_name: "{{ state_account }}"
+        variables:
+          subscription_id: "{{ subscription_id }}"
+          github_oidc_subject_prefix: "{{ oidc.stdout | default('', true) or 'repo:' + repo }}"
+          state_storage_account_id: "{{ state_account_id }}"
+      environment:
+        TF_VAR_alert_email: "{{ alert_email or existing_email.stdout | default('') }}" # NOT in task log
+        ARM_USE_CLI: "true"
+      register: global_layer
+
+    - name: GitHub
+      when: not ansible_check_mode
+      block:
+        # NO reviewers - apply is a button (ADR-0007). main ONLY - PR code can't get deploy identity
+        - name: Environment prod - protected branches ONLY
+          ansible.builtin.command:
+            cmd: gh api -X PUT "repos/{{ repo }}/environments/prod" --input -
+            stdin: '{"deployment_branch_policy": {"protected_branches": true, "custom_branch_policies": false}}'
+          changed_when: false # PUT is idempotent
+
+        - name: Read repository variables
+          ansible.builtin.command: gh variable list --repo {{ repo }} --json name,value
+          register: gh_vars
+          changed_when: false
+
+        - name: Repository variables
+          ansible.builtin.command: gh variable set {{ item.key }} --repo {{ repo }} --body {{ item.value | quote }}
+          loop: "{{ wanted | dict2items }}"
+          loop_control:
+            label: "{{ item.key }}"
+          when: (gh_vars.stdout | from_json | items2dict(key_name='name', value_name='value')).get(item.key) != item.value
+          changed_when: true
+          vars:
+            wanted:
+              AZURE_CLIENT_ID: "{{ global_layer.outputs.deploy_client_id.value }}"
+              AZURE_PLAN_CLIENT_ID: "{{ global_layer.outputs.plan_client_id.value }}"
+              AZURE_TENANT_ID: "{{ tenant_id }}"
+              AZURE_SUBSCRIPTION_ID: "{{ subscription_id }}"
+              TF_STATE_STORAGE_ACCOUNT: "{{ state_account }}"
+
+        - name: Read rulesets
+          ansible.builtin.command: gh api "repos/{{ repo }}/rulesets"
+          register: rulesets
+          changed_when: false
+
+        # PR ONLY, green "CI OK", squash, NO force-push. 0 approvals - solo, auto-merge (ADR-0010)
+        - name: Branch rules main
+          ansible.builtin.command:
+            cmd: gh api -X {{ 'PUT' if existing else 'POST' }} "repos/{{ repo }}/rulesets{{ '/' ~ existing[0].id if existing else '' }}" --input -
+            stdin: "{{ lookup('ansible.builtin.file', 'files/ruleset-main.json') }}"
+          changed_when: not existing
+          vars:
+            existing: "{{ rulesets.stdout | from_json | selectattr('name', 'equalto', 'main') | list }}"
+
+    - name: Next
+      ansible.builtin.debug:
+        msg: "{{ 'Dry run done - make bootstrap' if ansible_check_mode else 'Done. Start: make apply' }}"

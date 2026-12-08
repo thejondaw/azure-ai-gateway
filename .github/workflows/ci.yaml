@@ -1,0 +1,167 @@
+# CI - ONLY entrypoint for checks. Runs pipelines whose paths changed (ADR-0007)
+# "CI OK" is the ONLY required check - path-filtered required checks hang forever
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch: # Runs everything
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  changes:
+    name: Detect changes
+    runs-on: ubuntu-latest
+    outputs:
+      terraform: ${{ steps.filter.outputs.terraform }}
+      ansible: ${{ steps.filter.outputs.ansible }}
+      iac: ${{ steps.filter.outputs.iac }}
+      workflows: ${{ steps.filter.outputs.workflows }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Filter paths
+        id: filter
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          # ALL: manual run, new branch
+          if [[ "$EVENT" == "workflow_dispatch" || -z "$BASE_SHA" || "$BASE_SHA" =~ ^0+$ ]] || ! git cat-file -e "$BASE_SHA" 2>/dev/null; then
+            echo "Running all pipelines"
+            for key in terraform ansible iac workflows; do echo "$key=true" >> "$GITHUB_OUTPUT"; done
+            exit 0
+          fi
+
+          changed=$(git diff --name-only "$BASE_SHA" HEAD)
+          echo "::group::Changed files"; echo "$changed"; echo "::endgroup::"
+
+          match() { grep -qE "$1" <<< "$changed" && echo true || echo false; }
+          {
+            echo "terraform=$(match '^terraform/|^\.tflint\.hcl$|^mise\.toml$|^Makefile$|^\.github/workflows/(ci|_terraform)\.yaml$')"
+            echo "ansible=$(match '^ansible/|^mise\.toml$|^Makefile$|^\.github/workflows/ci\.yaml$')"
+            # Scanners ONLY for changed scope. Secret scans ALWAYS run
+            echo "iac=$(match '^terraform/|^\.github/workflows/|^\.checkov\.yaml$|^\.trivyignore\.yaml$|^mise\.toml$')"
+            echo "workflows=$(match '^\.github/workflows/|^\.github/actions/|^scripts/|^\.githooks/|^mise\.toml$')"
+          } | tee -a "$GITHUB_OUTPUT"
+
+  terraform:
+    name: Terraform
+    needs: changes
+    if: needs.changes.outputs.terraform == 'true'
+    uses: ./.github/workflows/_terraform.yaml
+
+  ansible:
+    name: Ansible
+    needs: changes
+    if: needs.changes.outputs.ansible == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install tools
+        uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        with:
+          install_args: uv
+
+      # Lint needs NO Azure SDK - ansible-core, ansible-lint & collections ONLY
+      - name: Install Ansible
+        run: |
+          uv venv --python 3.13 .venv
+          uv pip install --python .venv -r ansible/requirements.txt
+          cd ansible && ../.venv/bin/ansible-galaxy collection install -r requirements.yml
+
+      - name: ansible-lint & syntax
+        run: |
+          make ansible-lint
+          ANSIBLE_CONFIG=ansible/ansible.cfg .venv/bin/ansible-playbook ansible/*.yml --syntax-check
+
+  security:
+    name: Security
+    needs: changes
+    uses: ./.github/workflows/_security.yaml
+    permissions:
+      contents: read
+      security-events: write # SARIF -> Security -> Code scanning
+    with:
+      iac: ${{ needs.changes.outputs.iac == 'true' }}
+      workflows: ${{ needs.changes.outputs.workflows == 'true' }}
+
+  # Read-only identity, both modes. NOT required - informs review (ADR-0007)
+  plan:
+    name: Plan ${{ matrix.network_mode }}
+    needs: changes
+    if: >-
+      github.event_name == 'pull_request' && needs.changes.outputs.terraform == 'true'
+      && github.event.pull_request.head.repo.full_name == github.repository
+      && vars.AZURE_PLAN_CLIENT_ID != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # OIDC -> Azure, plan identity (Reader)
+    strategy:
+      fail-fast: false
+      matrix:
+        network_mode: [lite, enterprise]
+    env:
+      ARM_USE_OIDC: "true"
+      ARM_CLIENT_ID: ${{ vars.AZURE_PLAN_CLIENT_ID }}
+      ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+      ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      TF_VAR_subscription_id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      TF_STATE_STORAGE_ACCOUNT: ${{ vars.TF_STATE_STORAGE_ACCOUNT }}
+      TF_IN_AUTOMATION: "true"
+      NETWORK_MODE: ${{ matrix.network_mode }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install tools
+        uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        with:
+          install_args: terraform
+
+      - name: Azure login (OIDC)
+        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ vars.AZURE_PLAN_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Plan
+        run: |
+          scripts/infrastructure.sh plan | tee plan.txt
+          {
+            echo "### Plan \`$NETWORK_MODE\`"
+            grep -E '^(Plan:|No changes)' plan.txt || echo "See job log"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  ci-ok:
+    name: CI OK
+    if: always()
+    needs: [changes, terraform, ansible, security]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check results
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          # skipped = nothing changed, OK
+          ! echo "$RESULTS" | jq -e 'any(.[]; .result == "failure" or .result == "cancelled")' > /dev/null

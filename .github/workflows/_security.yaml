@@ -1,0 +1,123 @@
+# Repo security - every finding blocks. Accepted findings: .checkov.yaml, .trivyignore.yaml - each with reason
+name: Security
+
+on:
+  workflow_call:
+    inputs:
+      iac:
+        description: Checkov & Trivy config (Terraform, workflows)
+        type: boolean
+        default: true
+      workflows:
+        description: actionlint, zizmor & shellcheck
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  secrets:
+    name: Secrets (gitleaks, Trivy)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # WHOLE history - deleted secret is still leaked
+          persist-credentials: false
+
+      - name: Install tools
+        uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        with:
+          install_args: gitleaks trivy
+
+      - name: Git history (gitleaks)
+        run: gitleaks git --redact --verbose --exit-code 1 .
+
+      - name: Files (Trivy)
+        run: trivy fs --quiet --scanners secret --exit-code 1 .
+
+  checkov:
+    name: IaC (Checkov)
+    if: inputs.iac
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write # SARIF -> code scanning
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install tools
+        uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        with:
+          install_args: pipx:checkov
+
+      - name: Scan
+        run: checkov --config-file .checkov.yaml --output cli --output sarif # SARIF -> results.sarif
+
+      - name: Upload to code scanning
+        if: always() && hashFiles('results.sarif') != '' && github.event.pull_request.head.repo.fork != true
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          sarif_file: results.sarif
+          category: checkov
+
+  trivy-config:
+    name: IaC (Trivy)
+    if: inputs.iac
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install tools
+        uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        with:
+          install_args: trivy
+
+      - name: Scan
+        run: |
+          trivy config --quiet --severity CRITICAL,HIGH,MEDIUM --ignorefile .trivyignore.yaml --exit-code 1 .
+          trivy config --quiet --severity CRITICAL,HIGH,MEDIUM --ignorefile .trivyignore.yaml --format sarif --output trivy-config.sarif .
+
+      - name: Upload to code scanning
+        if: always() && hashFiles('trivy-config.sarif') != '' && github.event.pull_request.head.repo.fork != true
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          sarif_file: trivy-config.sarif
+          category: trivy-config
+
+  workflows:
+    name: Pipeline & scripts (actionlint, zizmor, shellcheck)
+    if: inputs.workflows
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install tools
+        uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        with:
+          install_args: actionlint zizmor shellcheck
+
+      - name: actionlint
+        run: actionlint -color
+
+      - name: zizmor
+        env:
+          GH_TOKEN: ${{ github.token }} # Online audits: vulnerable & impostor actions
+        run: zizmor --min-severity medium --format github .github/workflows
+
+      - name: shellcheck
+        run: shellcheck scripts/*.sh .githooks/*

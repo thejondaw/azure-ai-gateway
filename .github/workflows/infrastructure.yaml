@@ -1,0 +1,126 @@
+# Infrastructure: plan | apply | destroy prod. Manual ONLY, from main (Environment prod)
+# Nightly destroy - forgotten environment doesn't cost. Off: variable NIGHTLY_DESTROY=false
+# "global" layer NOT here - make bootstrap (CI identities & their rights live there)
+name: Infrastructure
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: Action
+        type: choice
+        options: [plan, apply, destroy]
+        default: plan
+      network_mode:
+        description: lite ~0.21 USD/hour, enterprise ~1.1 USD/hour (ADR-0004)
+        type: choice
+        options: [lite, enterprise]
+        default: lite
+      confirm:
+        description: Type "enterprise" to apply enterprise mode
+        type: string
+        default: ""
+  schedule:
+    - cron: "0 8 * * *" # 08:00 UTC = night in US
+
+concurrency:
+  group: infrastructure-prod
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  TF_IN_AUTOMATION: "true"
+  TF_INPUT: "false"
+  # Terraform -> Azure via GitHub OIDC. NO client secret
+  ARM_USE_OIDC: "true"
+  ARM_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+  ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+  ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+  TF_VAR_subscription_id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+  TF_STATE_STORAGE_ACCOUNT: ${{ vars.TF_STATE_STORAGE_ACCOUNT }}
+
+jobs:
+  infrastructure:
+    name: ${{ inputs.action }} prod (${{ inputs.network_mode }})
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    environment: prod
+    permissions:
+      contents: read
+      id-token: write # OIDC -> Azure
+    env:
+      ACTION: ${{ inputs.action }}
+      NETWORK_MODE: ${{ inputs.network_mode }}
+      CONFIRM: ${{ inputs.confirm }}
+    steps:
+      - name: Check configuration
+        if: vars.AZURE_CLIENT_ID == '' || vars.TF_STATE_STORAGE_ACCOUNT == ''
+        run: |
+          echo "::error::No AZURE_CLIENT_ID / TF_STATE_STORAGE_ACCOUNT - make bootstrap"
+          exit 1
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install tools
+        uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        with:
+          install_args: terraform
+
+      - name: Azure login (OIDC)
+        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: ${{ inputs.action }}
+        run: |
+          start=$(date +%s)
+          scripts/infrastructure.sh "$ACTION"
+          echo "**$ACTION** \`$NETWORK_MODE\`: $(( ($(date +%s) - start) / 60 )) min" >> "$GITHUB_STEP_SUMMARY"
+
+  nightly-destroy:
+    name: Nightly destroy
+    if: github.event_name == 'schedule' && vars.AZURE_CLIENT_ID != '' && vars.NIGHTLY_DESTROY != 'false'
+    runs-on: ubuntu-latest
+    environment: prod
+    permissions:
+      contents: read
+      id-token: write # OIDC -> Azure
+    steps:
+      - name: Azure login (OIDC)
+        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Check if environment is up
+        id: check
+        run: |
+          if [ "$(az resource list -g rg-aigw-prod --query 'length(@)' -o tsv)" != 0 ]; then
+            echo "up=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "prod is down - nothing to destroy"
+          fi
+
+      - name: Checkout
+        if: steps.check.outputs.up == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install tools
+        if: steps.check.outputs.up == 'true'
+        uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        with:
+          install_args: terraform
+
+      - name: Terraform destroy
+        if: steps.check.outputs.up == 'true'
+        run: scripts/infrastructure.sh destroy

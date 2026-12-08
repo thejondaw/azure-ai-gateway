@@ -1,0 +1,8 @@
+# gitleaks - default rules + accepted false positives, each with reason
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Azure built-in policy & role definition IDs - public GUIDs, NOT secrets"
+paths = ['''^terraform/''']
+regexes = ['''^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$''']

@@ -1,0 +1,20 @@
+# Area labels by changed paths
+infrastructure:
+  - changed-files:
+      - any-glob-to-any-file: [terraform/**, .tflint.hcl, scripts/infrastructure.sh]
+
+governance:
+  - changed-files:
+      - any-glob-to-any-file: terraform/modules/governance/**
+
+ci:
+  - changed-files:
+      - any-glob-to-any-file: [.github/**, Makefile, mise.toml, .githooks/**]
+
+ansible:
+  - changed-files:
+      - any-glob-to-any-file: ansible/**
+
+documentation:
+  - changed-files:
+      - any-glob-to-any-file: ["**/*.md", docs/**]

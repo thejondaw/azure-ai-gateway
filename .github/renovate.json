@@ -1,0 +1,50 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended",
+    "helpers:pinGitHubActionDigests",
+    ":semanticCommits",
+    ":semanticCommitScopeDisabled"
+  ],
+  "timezone": "UTC",
+  "schedule": ["before 6am on monday"],
+  "labels": ["dependencies"],
+  "prConcurrentLimit": 10,
+  "dependencyDashboard": true,
+  "packageRules": [
+    {
+      "description": "GitHub Actions - one PR for minor & patch updates",
+      "matchManagers": ["github-actions"],
+      "matchUpdateTypes": ["minor", "patch", "digest"],
+      "groupName": "GitHub Actions"
+    },
+    {
+      "description": "Tools in mise.toml - one PR, same versions locally & in CI",
+      "matchManagers": ["mise"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "Tools"
+    },
+    {
+      "description": "Terraform providers - one PR for minor & patch updates",
+      "matchManagers": ["terraform"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "Terraform providers"
+    },
+    {
+      "description": "Lock files of all root modules are updated together",
+      "matchManagers": ["terraform"],
+      "matchFileNames": ["terraform/live/**"],
+      "rangeStrategy": "update-lockfile"
+    }
+  ],
+  "customManagers": [
+    {
+      "description": "Versions with '# renovate:' comment (.tflint.hcl)",
+      "customType": "regex",
+      "managerFilePatterns": ["/^\\.tflint\\.hcl$/"],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)\\s+version\\s*=\\s*\"(?<currentValue>[^\"]+)\""
+      ]
+    }
+  ]
+}
