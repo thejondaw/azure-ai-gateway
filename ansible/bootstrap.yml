@@ -229,6 +229,25 @@
               AZURE_SUBSCRIPTION_ID: "{{ subscription_id }}"
               TF_STATE_STORAGE_ACCOUNT: "{{ state_account }}"
 
+        # Used by PR workflow: area (labeler.yml) & type (Conventional Commits)
+        - name: Labels
+          ansible.builtin.command: >-
+            gh label create {{ item.name }} --repo {{ repo }} --color {{ item.color }} --description {{ item.description | quote }} --force
+          loop:
+            - { name: feature, color: 0e8a16, description: "New functionality" }
+            - { name: bug, color: d73a4a, description: "Bug fix, performance" }
+            - { name: breaking, color: b60205, description: "Breaking change" }
+            - { name: documentation, color: 0075ca, description: "Docs only" }
+            - { name: maintenance, color: c5def5, description: "Refactor, CI, chores" }
+            - { name: dependencies, color: 0366d6, description: "Renovate updates" }
+            - { name: infrastructure, color: 5319e7, description: "Terraform" }
+            - { name: governance, color: fbca04, description: "Azure Policy" }
+            - { name: ansible, color: 1d76db, description: "Ansible playbooks" }
+            - { name: ci, color: ededed, description: "Workflows, Makefile, tools" }
+          loop_control:
+            label: "{{ item.name }}"
+          changed_when: false # --force = create or update
+
         - name: Read rulesets
           ansible.builtin.command: gh api "repos/{{ repo }}/rulesets"
           register: rulesets

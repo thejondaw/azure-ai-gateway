@@ -85,10 +85,8 @@ jobs:
           uv pip install --python .venv -r ansible/requirements.txt
           cd ansible && ../.venv/bin/ansible-galaxy collection install -r requirements.yml
 
-      - name: ansible-lint & syntax
-        run: |
-          make ansible-lint
-          ANSIBLE_CONFIG=ansible/ansible.cfg .venv/bin/ansible-playbook ansible/*.yml --syntax-check
+      - name: ansible-lint # Includes syntax check of playbooks
+        run: make ansible-lint
 
   security:
     name: Security
