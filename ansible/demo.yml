@@ -11,8 +11,10 @@
     deployment: gpt-4.1-mini
     api_version: "2024-10-21"
     limited_team: underwriting
-    requests_to_limit: 8
+    max_requests: 20
     question: "In two sentences: what does an insurance underwriter check before issuing a home policy?"
+    # Longer answers - v2 tiers refill token bucket continuously, small calls never empty it
+    burst_question: "List 15 risk factors an underwriter checks for a home policy, one line each."
 
   tasks:
     - name: Find gateway
@@ -77,22 +79,29 @@
         method: POST
         headers: { api-key: "{{ team_keys[limited_team] }}" }
         body_format: json
-        body: "{{ chat_body }}"
+        body: { messages: [{ role: user, content: "{{ burst_question }}" }], max_tokens: 300 }
         status_code: [200, 429]
         timeout: 60
-      loop: "{{ range(requests_to_limit) | list }}"
       register: burst
+      until: burst.status == 429
+      retries: "{{ max_requests }}"
+      delay: 0
       no_log: true
-
-    - name: Show limit
-      ansible.builtin.debug:
-        msg: "{{ limited_team }}: {{ burst.results | map(attribute='status') | join(' ') }}"
 
     - name: Limit enforced
       ansible.builtin.assert:
-        that: 429 in (burst.results | map(attribute='status') | list)
-        fail_msg: "NO 429 - check llm-token-limit policy of {{ limited_team }}"
-        success_msg: "{{ limited_team }} got 429 - other teams unaffected"
+        that: burst.status == 429
+        fail_msg: "NO 429 after {{ max_requests }} requests - check llm-token-limit policy of {{ limited_team }}"
+        success_msg: "{{ limited_team }}: 429 after {{ burst.attempts }} requests, retry after {{ burst.retry_after | default('?') }} s"
+
+    - name: Other teams unaffected
+      ansible.builtin.uri:
+        url: "{{ gateway }}{{ chat_path }}"
+        method: POST
+        headers: { api-key: "{{ team_keys['claims'] }}" }
+        body_format: json
+        body: "{{ chat_body }}"
+      no_log: true
 
     - name: 3. No key - no access
       ansible.builtin.uri:
