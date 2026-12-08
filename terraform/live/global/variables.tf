@@ -56,3 +56,8 @@ variable "token_prices" {
     output       = number
   }))
 }
+
+variable "search_location" {
+  description = "AI Search region - eastus2 had NO capacity for new services (2026-12)"
+  type        = string
+}

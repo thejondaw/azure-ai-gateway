@@ -26,6 +26,11 @@ data "azurerm_application_insights" "main" {
   resource_group_name = "rg-${local.name}-global"
 }
 
+data "azurerm_search_service" "main" {
+  name                = "srch-${local.name}-${substr(sha1(var.subscription_id), 0, 6)}"
+  resource_group_name = "rg-${local.name}-global"
+}
+
 # New suffix every apply - soft-deleted APIM & OpenAI names never clash (ADR-0008)
 resource "random_string" "suffix" {
   length  = 5
@@ -65,5 +70,26 @@ module "gateway" {
       account_id = account.id
       priority   = key == "primary" ? 1 : 2
     }
+  }
+}
+
+module "app" {
+  source = "../../modules/app"
+
+  name                       = local.name
+  resource_group_name        = data.azurerm_resource_group.prod.name
+  location                   = var.location
+  image                      = var.app_image
+  gateway_url                = module.gateway.gateway_url
+  team_key                   = module.gateway.team_keys[var.app_team]
+  search_id                  = data.azurerm_search_service.main.id
+  search_endpoint            = "https://${data.azurerm_search_service.main.name}.search.windows.net"
+  log_analytics_workspace_id = data.azurerm_log_analytics_workspace.main.id
+  tags                       = local.tags
+
+  env = {
+    SEARCH_INDEX     = "insurance-docs"
+    CHAT_DEPLOYMENT  = "gpt-4.1-mini"
+    EMBED_DEPLOYMENT = "text-embedding-3-small"
   }
 }

@@ -101,6 +101,7 @@ resource "azurerm_role_assignment" "github_rbac" {
   for_each = {
     prod    = azurerm_resource_group.prod.id
     metrics = azurerm_application_insights.main.id # APIM token metrics, managed identity
+    search  = azurerm_search_service.main.id       # RAG app reads index with managed identity
   }
 
   scope                = each.value
@@ -247,4 +248,29 @@ module "finops" {
   prices                     = var.token_prices
   reader_principal_ids       = { for key, group in azuread_group.finops : key => group.object_id }
   tags                       = local.tags
+}
+
+# RAG search: Free tier - ONE per subscription, kept between sessions (ADR-0005). Index filled by make rag-data
+
+resource "azurerm_search_service" "main" {
+  #checkov:skip=CKV_AZURE_124:Free tier has no private endpoint - enterprise mode uses Basic
+  #checkov:skip=CKV_AZURE_207:Free tier has no managed identity - index filled by make rag-data, no indexers
+  #checkov:skip=CKV_AZURE_208:SLA needs 3 replicas - demo, cost (ADR-0005)
+  #checkov:skip=CKV_AZURE_209:SLA needs 2 replicas - demo, cost (ADR-0005)
+  name                          = "srch-${local.name}-${substr(sha1(var.subscription_id), 0, 6)}" # Globally unique
+  resource_group_name           = azurerm_resource_group.global.name
+  location                      = var.search_location
+  sku                           = "free"
+  local_authentication_enabled  = false # Entra ID ONLY - Policy denies keys
+  public_network_access_enabled = true  # Free has no private endpoint; enterprise mode uses Basic (stage 7)
+  tags                          = local.tags
+}
+
+# You (make rag-data): create index & upload documents
+resource "azurerm_role_assignment" "search_admin" {
+  for_each = toset(["Search Service Contributor", "Search Index Data Contributor"])
+
+  scope                = azurerm_search_service.main.id
+  role_definition_name = each.value
+  principal_id         = data.azuread_client_config.current.object_id
 }

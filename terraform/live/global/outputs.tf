@@ -12,3 +12,8 @@ output "finops_workbook_id" {
   description = "Cost by team dashboard - Azure portal > Monitor > Workbooks"
   value       = module.finops.workbook_id
 }
+
+output "search_endpoint" {
+  description = "RAG index endpoint"
+  value       = "https://${azurerm_search_service.main.name}.search.windows.net"
+}

@@ -8,3 +8,5 @@ token_prices = {
   "gpt-4.1-mini"           = { input = 0.40, cached_input = 0.10, output = 1.60 }
   "text-embedding-3-small" = { input = 0.02, cached_input = 0.02, output = 0 }
 }
+
+search_location = "westus3" # eastus2: InsufficientResourcesAvailable for new Search services

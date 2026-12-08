@@ -27,3 +27,8 @@ output "openai_accounts" {
   description = "region -> account name"
   value       = { for key, account in module.openai : key => account.name }
 }
+
+output "app_url" {
+  description = "RAG demo app"
+  value       = module.app.url
+}

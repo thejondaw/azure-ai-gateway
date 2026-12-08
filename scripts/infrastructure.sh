@@ -40,6 +40,7 @@ case "$action" in
     terraform -chdir="$dir" apply -auto-approve -var "network_mode=$mode"
     {
       echo "**Gateway:** $(terraform -chdir="$dir" output -raw gateway_url)/openai"
+      echo "**RAG app:** $(terraform -chdir="$dir" output -raw app_url) - first: \`make rag-data\`"
       echo "**Demo:** \`make demo\` - teams, token limit, no key = no access"
     } | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}" ;;
   destroy)

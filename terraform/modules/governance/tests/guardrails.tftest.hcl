@@ -1,6 +1,10 @@
 # Tests - governance module (mocked Azure, "terraform test" in modules/governance)
 
 mock_provider "azurerm" {
+  mock_data "azurerm_subscription" {
+    defaults = { id = "/subscriptions/00000000-0000-0000-0000-000000000000" }
+  }
+
   mock_resource "azurerm_policy_definition" {
     defaults = { id = "/subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Authorization/policyDefinitions/mock" }
   }
