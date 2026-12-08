@@ -1,6 +1,6 @@
 # 0007. CI: fast checks on every PR, slow checks where they matter
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-08
 
 ## Context

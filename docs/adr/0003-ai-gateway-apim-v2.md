@@ -1,6 +1,6 @@
 # 0003. AI gateway: API Management v2 tiers
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-08
 
 ## Context
@@ -41,14 +41,14 @@ New `AIGateway` SKU appears in the ARM SKU list, but pricing page says "coming s
 - Each team = APIM **product** + **subscription**; product policy sets the team's token limit; `llm-emit-token-metric` dimensions: Team (product), Model, Deployment, Region
 - Backend pool: 2 Azure OpenAI accounts (eastus2 priority 1, westus3 priority 2), circuit breaker on 429/5xx
 - APIM -> Azure OpenAI with system-assigned managed identity. Teams NEVER see an OpenAI key; local auth disabled on OpenAI
-- Semantic cache: behind flag `semantic_cache`, default off. Azure Managed Redis Balanced B0 = 0.016 USD/hour - cheap, RediSearch support on B0 to be checked in stage 3
+- Semantic cache: NOT built. Documented option (Azure Managed Redis Balanced B0, 0.016 USD/hour + embeddings), off for cost & simplicity
 - Random name suffix every apply + `az apim deletedservice purge` after destroy
 
 **Rejected:**
 
 | Option | Why not |
 | --- | --- |
-| Consumption in `lite` | No token limit, no circuit breaker - the demo shows nothing. Could still be used for early scaffolding, see Consequences |
+| Consumption in `lite` | No token limit, no circuit breaker - the demo shows nothing |
 | LiteLLM on Container Apps | Needs PostgreSQL for budgets & keys (+cost), own keys = what security wants to remove, not "Azure-native" |
 | Classic tiers | 30-60 min to create, can't be ephemeral |
 | Premium v2 | 3.8 USD/hour; VNet injection not needed - Standard v2 integration + private endpoint covers "data stays private" |
@@ -58,4 +58,3 @@ New `AIGateway` SKU appears in the ARM SKU list, but pricing page says "coming s
 - `lite` is NOT free: 0.205 USD/hour while the environment is up. 40 dev hours = ~8 USD. Nightly destroy is mandatory
 - Partial hours may bill as full hours - don't apply/destroy many times an hour
 - Provisioning time of v2 to be measured at first apply ("minutes" per docs)
-- Option: variable `apim_sku` lets stage 2 scaffolding run on Consumption ($0) with token-limit policy skipped - decided with the owner

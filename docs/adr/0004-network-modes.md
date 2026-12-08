@@ -1,6 +1,6 @@
 # 0004. Network modes: `lite` & `enterprise` behind one variable
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-08
 
 ## Context
