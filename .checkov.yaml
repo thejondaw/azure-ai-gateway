@@ -1,0 +1,18 @@
+# Checkov skips - EVERY one with reason. New finding: fix or add reason here
+
+framework:
+  - terraform
+  - github_actions
+directory:
+  - .
+download-external-modules: false
+compact: true
+quiet: true
+skip-download: true # NO calls to Prisma Cloud
+
+skip-path: # Downloaded, NOT ours (make setup)
+  - ansible/collections
+  - \.venv
+
+skip-check:
+  - CKV_GHA_7 # workflow_dispatch inputs - SLSA build rule; Infrastructure is NOT a build

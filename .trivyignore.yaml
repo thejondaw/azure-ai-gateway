@@ -1,0 +1,2 @@
+# Trivy accepted findings - same decisions as .checkov.yaml
+misconfigurations: []

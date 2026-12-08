@@ -1,0 +1,4 @@
+# ansible-lint - production profile
+profile: production
+exclude_paths:
+  - collections/

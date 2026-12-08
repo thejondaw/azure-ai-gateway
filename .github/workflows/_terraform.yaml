@@ -1,0 +1,46 @@
+# Terraform: fmt, lint, validate, module tests. NO cloud access (mocked providers)
+name: Terraform
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+env:
+  TF_IN_AUTOMATION: "true"
+  TF_PLUGIN_CACHE_DIR: ${{ github.workspace }}/.terraform.d/plugin-cache
+
+jobs:
+  check:
+    name: Format, lint & test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install tools
+        uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        with:
+          install_args: terraform tflint
+
+      - name: Cache providers
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.TF_PLUGIN_CACHE_DIR }}
+          key: terraform-${{ hashFiles('terraform/**/versions.tf', 'terraform/live/*/.terraform.lock.hcl') }}
+
+      - name: Format
+        run: make tf-fmt-check
+
+      - name: TFLint
+        env:
+          GITHUB_TOKEN: ${{ github.token }} # Plugin download without rate limit
+        run: make tf-lint
+
+      - name: Validate & test
+        run: |
+          mkdir -p "$TF_PLUGIN_CACHE_DIR"
+          make tf-test

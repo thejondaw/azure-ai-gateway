@@ -1,0 +1,5 @@
+# Trivy - read automatically from repo root
+scan:
+  skip-dirs: # Downloaded, NOT ours (make setup)
+    - ansible/collections
+    - .venv

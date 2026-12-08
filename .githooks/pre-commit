@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Seconds: format & secrets of staged changes. Full checks - pre-push
+set -euo pipefail
+
+if grep -q '\.tf$' < <(git diff --cached --name-only --diff-filter=ACM); then
+  terraform fmt -check -recursive terraform > /dev/null || { echo "Unformatted Terraform - make tf-fmt"; exit 1; }
+fi
+gitleaks git --pre-commit --staged --redact --no-banner --exit-code 1 .

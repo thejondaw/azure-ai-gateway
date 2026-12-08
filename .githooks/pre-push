@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Same checks as CI before push - "green locally = green in CI". Skip once: git push --no-verify
+set -euo pipefail
+make --no-print-directory check

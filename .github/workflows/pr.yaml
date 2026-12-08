@@ -1,0 +1,71 @@
+# PR hygiene: Conventional Commits title (becomes squash commit), labels
+name: Pull Request
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  contents: read
+
+jobs:
+  title:
+    name: PR title
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: read
+    steps:
+      - name: Conventional Commits
+        uses: amannn/action-semantic-pull-request@66e72920af32222769c386d81f89656ebcb6d6d5 # v6.1.4
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        with:
+          types: |
+            feat
+            fix
+            perf
+            refactor
+            docs
+            test
+            build
+            ci
+            chore
+            revert
+          requireScope: false
+          subjectPattern: ^[A-Z].*[^.]$
+          subjectPatternError: Subject "{subject}" must start with a capital letter, no period at the end
+
+  labels:
+    name: Labels
+    runs-on: ubuntu-latest
+    # Fork PRs get read-only token
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - name: Area labels
+        uses: actions/labeler@bf12e9b00b37c5c0ca2b87b79b2daf7891dbda13 # v7.0.0
+        with:
+          sync-labels: true
+
+      - name: Type label
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          type=$(sed -nE 's/^([a-z]+)(\(.+\))?(!)?:.*/\1\3/p' <<< "$TITLE")
+          case "$type" in
+            *!)                         label="breaking" ;;
+            feat)                       label="feature" ;;
+            fix|perf)                   label="bug" ;;
+            docs)                       label="documentation" ;;
+            build|ci|chore|refactor|test|revert) label="maintenance" ;;
+            *)                          exit 0 ;;
+          esac
+          for old in breaking feature bug documentation maintenance; do
+            [ "$old" != "$label" ] && gh pr edit "$PR" --remove-label "$old" > /dev/null 2>&1 || true
+          done
+          gh pr edit "$PR" --add-label "$label"

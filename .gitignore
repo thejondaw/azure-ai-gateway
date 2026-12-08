@@ -1,0 +1,34 @@
+# Terraform - lock files ONLY for root modules (terraform/live)
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+crash.*.log
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+.terraformrc
+terraform.rc
+terraform/modules/**/.terraform.lock.hcl
+
+# Environment & secrets
+.env
+.env.*
+*.pem
+
+# Editors & OS
+.vscode/
+.idea/
+*.swp
+.DS_Store
+
+# Scanner reports
+*.sarif
+reports/
+
+# Ansible
+.venv/
+ansible/collections/
+ansible/gpg/
