@@ -220,9 +220,10 @@ resource "azurerm_api_management_subscription" "team" {
 
 # Gateway logs: caller, status, latency, backend. NOT GatewayLlmLogs - those contain prompts
 resource "azurerm_monitor_diagnostic_setting" "gateway" {
-  name                       = "gateway"
-  target_resource_id         = azurerm_api_management.main.id
-  log_analytics_workspace_id = var.log_analytics_workspace_id
+  name                           = "gateway"
+  target_resource_id             = azurerm_api_management.main.id
+  log_analytics_workspace_id     = var.log_analytics_workspace_id
+  log_analytics_destination_type = "Dedicated" # Table ApiManagementGatewayLogs - typed columns for FinOps queries
 
   enabled_log {
     category = "GatewayLogs"

@@ -19,8 +19,8 @@ Enterprise AI platform on **Microsoft Azure**: one governed entry point to LLMs 
 | 1 | Research: tiers, prices, region, ADRs | ✅ |
 | 2 | Repository, CI, bootstrap (Ansible): OIDC, state, Policy, budget | ✅ |
 | 3 | Azure OpenAI + API Management: per-team token limits & metrics | ✅ |
-| 4 | FinOps: cost per team dashboard, alerts | ⏳ |
-| 5 | Demo RAG app on Container Apps through the gateway | |
+| 4 | FinOps: cost per team dashboard, alerts | ✅ |
+| 5 | Demo RAG app on Container Apps through the gateway | ⏳ |
 | 6 | Content Safety, prompt injection tests, evals in CI | |
 | 7 | Enterprise mode: VNet, private endpoints, Policy deny | |
 | 8 | Diagrams, demo script | |
@@ -42,7 +42,23 @@ Team app --api-key (team subscription)--> API Management (Basic v2)
 | `claims` | 20 000 | 2 000 000 |
 | `underwriting` | 500 - hits 429 in demo | 100 000 |
 
-Teams use any Azure OpenAI SDK: endpoint = gateway URL, `api_key` = team subscription key. New team = 1 line in `terraform/live/prod/terraform.tfvars`.
+Teams use any Azure OpenAI SDK: endpoint = gateway URL, `api_key` = team subscription key. New team = 1 block in `config/teams.yaml` - gateway limits, Entra group, dashboard & alert follow.
+
+## FinOps
+
+Workbook **AI platform - cost by team** (Azure portal > Monitor > Workbooks, rg-aigw-global):
+
+| Section | Shows |
+| --- | --- |
+| Cost per team | USD = tokens x list price (`token_prices` in global tfvars) |
+| Tokens & cost by team and model | Prompt, cached, completion tokens, share of total |
+| Cost over time | Per team |
+| Monthly quota used | % of team quota - gateway returns 429 at 100% |
+| Requests rejected (429) | Token limit hits per team |
+
+- **Burn rate alert:** team used >= 80% of its daily share (monthly quota / 30) in 24 h - warning BEFORE 429
+- **Access:** Entra groups `grp-aigw-<team>` & `grp-aigw-finance` - read ONLY (dashboard + logs)
+- **Persistent:** global layer - cost history survives nightly destroy
 
 ## Start
 
@@ -93,6 +109,7 @@ Whole project ~13-14 USD. Budget 20 USD/month with alerts. Details: [ADR-0005](d
 ```
 terraform/live/global/      Bootstrap layer: CI identities, RBAC, logs, budget, Policy - permanent
 terraform/live/prod/        Ephemeral environment - applied by CI
+config/teams.yaml           Teams & token limits - ONE source for gateway, FinOps, demo
 terraform/modules/          Tested modules (terraform test, mocked Azure)
 ansible/                    Configuration & data plane: bootstrap, later search index & demo data
 scripts/                    infrastructure.sh (plan, apply, destroy + purge)

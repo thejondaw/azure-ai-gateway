@@ -216,3 +216,35 @@ module "governance" {
   allowed_models          = var.allowed_models
   allowed_deployment_skus = var.allowed_deployment_skus
 }
+
+# FinOps (ADR-0005): persistent - cost history survives nightly destroy of prod
+
+locals {
+  teams = yamldecode(file("${path.root}/../../../config/teams.yaml"))
+}
+
+data "azuread_client_config" "current" {}
+
+# Team groups: members see dashboard & data. finance: chargeback for all teams
+resource "azuread_group" "finops" {
+  for_each = merge({ for team, t in local.teams : team => "${t.display_name} - AI usage readers" }, { finance = "Finance - AI chargeback" })
+
+  display_name     = "grp-${local.name}-${each.key}"
+  description      = each.value
+  security_enabled = true
+  owners           = [data.azuread_client_config.current.object_id]
+}
+
+module "finops" {
+  source = "../../modules/finops"
+
+  name                       = local.name
+  resource_group_name        = azurerm_resource_group.global.name
+  location                   = var.location
+  log_analytics_workspace_id = azurerm_log_analytics_workspace.main.id
+  action_group_id            = azurerm_monitor_action_group.alerts.id
+  teams                      = local.teams
+  prices                     = var.token_prices
+  reader_principal_ids       = { for key, group in azuread_group.finops : key => group.object_id }
+  tags                       = local.tags
+}

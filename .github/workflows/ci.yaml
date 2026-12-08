@@ -49,10 +49,10 @@ jobs:
 
           match() { grep -qE "$1" <<< "$changed" && echo true || echo false; }
           {
-            echo "terraform=$(match '^terraform/|^\.tflint\.hcl$|^mise\.toml$|^Makefile$|^\.github/workflows/(ci|_terraform)\.yaml$')"
+            echo "terraform=$(match '^(terraform|config)/|^\.tflint\.hcl$|^mise\.toml$|^Makefile$|^\.github/workflows/(ci|_terraform)\.yaml$')"
             echo "ansible=$(match '^ansible/|^mise\.toml$|^Makefile$|^\.github/workflows/ci\.yaml$')"
             # Scanners ONLY for changed scope. Secret scans ALWAYS run
-            echo "iac=$(match '^terraform/|^\.github/workflows/|^\.checkov\.yaml$|^\.trivyignore\.yaml$|^mise\.toml$')"
+            echo "iac=$(match '^(terraform|config)/|^\.github/workflows/|^\.checkov\.yaml$|^\.trivyignore\.yaml$|^mise\.toml$')"
             echo "workflows=$(match '^\.github/workflows/|^\.github/actions/|^scripts/|^\.githooks/|^mise\.toml$')"
           } | tee -a "$GITHUB_OUTPUT"
 

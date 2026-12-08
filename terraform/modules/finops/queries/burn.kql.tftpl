@@ -1,0 +1,12 @@
+// Burn rate: tokens of last 24 h vs daily share of monthly quota. Alert BEFORE team hits monthly limit
+let quotas = datatable(Team: string, MonthlyQuota: real) [
+  ${quota_rows}
+];
+AppMetrics
+| where TimeGenerated > ago(1d)
+| where Name == "Total Tokens"
+| extend Team = tostring(Properties["Team"])
+| summarize Used = sum(Sum) by Team
+| lookup kind=inner quotas on Team
+| extend BurnPct = round(Used * 100 / (MonthlyQuota / 30))
+| where BurnPct >= ${threshold}

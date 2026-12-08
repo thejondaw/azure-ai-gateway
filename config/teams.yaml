@@ -1,0 +1,11 @@
+# Teams - ONE source of truth: gateway products & limits (prod), Entra groups & burn alerts (global), demo (Ansible)
+# New team = new block here + PR. Limits in tokens
+claims:
+  display_name: Claims processing
+  tokens_per_minute: 20000
+  monthly_quota: 2000000
+
+underwriting: # Small limit - hits 429 in demo
+  display_name: Underwriting
+  tokens_per_minute: 500
+  monthly_quota: 100000

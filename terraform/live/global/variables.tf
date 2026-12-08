@@ -47,3 +47,12 @@ variable "allowed_deployment_skus" {
   type        = list(string)
   default     = ["GlobalStandard"]
 }
+
+variable "token_prices" {
+  description = "USD per 1M tokens by deployment name - chargeback (ADR-0005)"
+  type = map(object({
+    input        = number
+    cached_input = number
+    output       = number
+  }))
+}

@@ -1,0 +1,9 @@
+// Token usage priced: list price per 1M tokens. Cached tokens are part of prompt tokens - priced as difference
+let prices = datatable(Deployment: string, Input: real, CachedInput: real, Output: real) [
+  ${price_rows}
+];
+let usage = AppMetrics
+  | where Name in ("Prompt Tokens", "Prompt Cached Tokens", "Completion Tokens")
+  | extend Team = tostring(Properties["Team"]), Deployment = tostring(Properties["Deployment"])
+  | lookup kind=leftouter prices on Deployment
+  | extend Cost = Sum * case(Name == "Prompt Tokens", Input, Name == "Completion Tokens", Output, CachedInput - Input) / 1e6;

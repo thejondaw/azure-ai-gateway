@@ -10,3 +10,6 @@ provider "azurerm" {
   subscription_id                 = var.subscription_id
   resource_provider_registrations = "none" # Registered by bootstrap
 }
+
+# Entra groups - applied by make bootstrap with admin rights, NOT by CI
+provider "azuread" {}
