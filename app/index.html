@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Insurance policy assistant</title>
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; max-width: 720px; margin: 3rem auto; padding: 0 1rem; color: #1a1a1a; }
+  h1 { font-size: 1.4rem; } small { color: #666; }
+  form { display: flex; gap: .5rem; } input { flex: 1; padding: .6rem; font: inherit; } button { padding: .6rem 1rem; font: inherit; cursor: pointer; }
+  #answer { white-space: pre-wrap; margin-top: 1.5rem; } #meta { color: #666; font-size: .875rem; margin-top: 1rem; }
+</style>
+</head>
+<body>
+<h1>Insurance policy assistant</h1>
+<small>Answers from Contoso Insurance policy documents (fictional). Models through the AI gateway, team <b>claims</b>.</small>
+<form id="f" style="margin-top:1.5rem">
+  <input id="q" placeholder="Is water damage from a burst pipe covered?" required minlength="3" maxlength="1000">
+  <button>Ask</button>
+</form>
+<div id="answer"></div>
+<div id="meta"></div>
+<script>
+const f = document.getElementById("f"), out = document.getElementById("answer"), meta = document.getElementById("meta");
+f.onsubmit = async (e) => {
+  e.preventDefault(); out.textContent = "..."; meta.textContent = "";
+  const r = await fetch("ask", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ question: document.getElementById("q").value }) });
+  const d = await r.json();
+  if (!r.ok) { out.textContent = `Error ${r.status}: ${d.detail ?? "request failed"}`; return; }
+  out.textContent = d.answer;
+  meta.textContent = `Sources: ${d.sources.map((s, i) => `[${i + 1}] ${s.title} - ${s.section}`).join("; ")} | ${d.tokens} tokens | team remaining ${d.remaining_tokens_per_minute ?? "-"}/min`;
+};
+</script>
+</body>
+</html>

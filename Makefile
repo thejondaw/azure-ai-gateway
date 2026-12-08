@@ -99,6 +99,10 @@ apply: ## Apply prod via CI & follow: make apply [MODE=enterprise CONFIRM=enterp
 demo: ## Gateway demo after apply: teams, token limit (429), no key = no access
 	$(ANSIBLE) $(VENV)/ansible-playbook ansible/demo.yml
 
+.PHONY: rag-data
+rag-data: ## RAG index: chunk data/docs, embed through gateway, upload (after apply)
+	$(ANSIBLE) $(VENV)/ansible-playbook ansible/rag-data.yml
+
 .PHONY: destroy
 destroy: ## Destroy prod via CI & follow
 	gh workflow run infrastructure.yaml --ref main -f action=destroy

@@ -202,7 +202,10 @@ resource "azurerm_role_assignment" "guardrails" {
   for_each = var.scopes
 
   scope              = each.value
-  role_definition_id = "/providers/Microsoft.Authorization/roleDefinitions/${local.contributor_role}"
+  role_definition_id = "${data.azurerm_subscription.current.id}/providers/Microsoft.Authorization/roleDefinitions/${local.contributor_role}"
   principal_id       = azurerm_resource_group_policy_assignment.guardrails[each.key].identity[0].principal_id
   principal_type     = "ServicePrincipal"
 }
+
+# Full role ID - Azure returns it with subscription prefix; short form = replace on EVERY apply
+data "azurerm_subscription" "current" {}

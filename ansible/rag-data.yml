@@ -1,0 +1,139 @@
+---
+# RAG data plane: index schema, chunks, embeddings THROUGH the gateway, upload. Idempotent - rerun after doc changes
+# After make apply. Run: make rag-data
+- name: RAG index
+  hosts: localhost
+  connection: local
+  gather_facts: false
+
+  vars:
+    repo_root: "{{ playbook_dir | dirname }}"
+    docs_dir: "{{ repo_root }}/data/docs"
+    index: insurance-docs
+    team: claims # Indexing tokens charged to the app's team
+    embed_deployment: text-embedding-3-small
+    dimensions: 1536
+    openai_api: "2024-10-21"
+    search_api: "2024-07-01"
+    test_question: Is water damage from a burst pipe covered?
+
+  tasks:
+    - name: Find search service
+      ansible.builtin.command: az search service list -g rg-aigw-global --query "[0].name" -o tsv
+      register: search_name
+      changed_when: false
+      failed_when: search_name.stdout == ""
+
+    - name: Find gateway
+      ansible.builtin.command: az apim list -g rg-aigw-prod --query "[0].{url:gatewayUrl, id:id}" -o json
+      register: apim_raw
+      changed_when: false
+      failed_when: apim_raw.stdout in ["", "null"]
+
+    # Secrets ONLY in memory
+    - name: Read team key & search token
+      ansible.builtin.command: "{{ item }}"
+      loop:
+        - >-
+          az rest --method post --query primaryKey -o tsv
+          --url "https://management.azure.com{{ (apim_raw.stdout | from_json).id }}/subscriptions/{{ team }}/listSecrets?api-version=2024-05-01"
+        - az account get-access-token --resource https://search.azure.com --query accessToken -o tsv
+      register: secrets
+      changed_when: false
+      no_log: true
+
+    - name: Set facts
+      ansible.builtin.set_fact:
+        search: "https://{{ search_name.stdout }}.search.windows.net"
+        gateway: "{{ (apim_raw.stdout | from_json).url }}"
+        team_key: "{{ secrets.results[0].stdout }}"
+        search_headers: { Authorization: "Bearer {{ secrets.results[1].stdout }}" }
+      no_log: true
+
+    - name: Index schema - keywords + vectors (HNSW)
+      ansible.builtin.uri:
+        url: "{{ search }}/indexes/{{ index }}?api-version={{ search_api }}"
+        method: PUT
+        headers: "{{ search_headers }}"
+        body_format: json
+        status_code: [200, 201, 204]
+        body:
+          name: "{{ index }}"
+          fields:
+            - { name: id, type: Edm.String, key: true, filterable: true }
+            - { name: title, type: Edm.String, searchable: true, filterable: true }
+            - { name: section, type: Edm.String, searchable: true }
+            - { name: content, type: Edm.String, searchable: true, analyzer: en.microsoft }
+            - name: contentVector
+              type: Collection(Edm.Single)
+              searchable: true
+              retrievable: false
+              stored: false # Free tier: 50 MB - vectors only in index
+              dimensions: "{{ dimensions }}"
+              vectorSearchProfile: default
+          vectorSearch:
+            algorithms: [{ name: hnsw, kind: hnsw }]
+            profiles: [{ name: default, algorithm: hnsw }]
+      no_log: true
+      changed_when: false
+
+    # Chunk = "## " section of a document
+    - name: Chunk documents
+      ansible.builtin.set_fact:
+        chunks: >-
+          {%- set out = [] -%}
+          {%- for path in query('ansible.builtin.fileglob', docs_dir + '/*.md') | reject('search', 'README') | sort -%}
+          {%-   set text = lookup('ansible.builtin.file', path) -%}
+          {%-   set title = text.split('\n')[0] | regex_replace('^# ', '') -%}
+          {%-   for part in text.split('\n## ')[1:] -%}
+          {%-     set lines = part.split('\n') -%}
+          {%-     set _ = out.append({'id': (path | basename | splitext | first) ~ '-' ~ loop.index, 'title': title,
+                                      'section': lines[0], 'content': lines[1:] | join('\n') | trim}) -%}
+          {%-   endfor -%}
+          {%- endfor -%}
+          {{ out }}
+
+    - name: Embeddings through gateway - one batch call
+      ansible.builtin.uri:
+        url: "{{ gateway }}/openai/deployments/{{ embed_deployment }}/embeddings?api-version={{ openai_api }}"
+        method: POST
+        headers: { api-key: "{{ team_key }}" }
+        body_format: json
+        body: { input: "{{ chunks | map(attribute='content') | list }}" }
+        timeout: 60
+      register: embeddings
+      no_log: true
+
+    - name: Upload chunks
+      ansible.builtin.uri:
+        url: "{{ search }}/indexes/{{ index }}/docs/index?api-version={{ search_api }}"
+        method: POST
+        headers: "{{ search_headers }}"
+        body_format: json
+        body:
+          value: >-
+            {%- set out = [] -%}
+            {%- for c in chunks -%}
+            {%-   set _ = out.append(c | combine({'@search.action': 'mergeOrUpload', 'contentVector': embeddings.json.data[loop.index0].embedding})) -%}
+            {%- endfor -%}
+            {{ out }}
+      register: upload
+      no_log: true
+      changed_when: true
+
+    - name: Test query - keywords only (vector search runs in app)
+      ansible.builtin.uri:
+        url: "{{ search }}/indexes/{{ index }}/docs/search?api-version={{ search_api }}"
+        method: POST
+        headers: "{{ search_headers }}"
+        body_format: json
+        body: { search: "{{ test_question }}", top: 2, select: "title,section" }
+      register: test
+      no_log: true
+
+    - name: Summary
+      ansible.builtin.debug:
+        msg:
+          - "{{ chunks | length }} chunks from {{ chunks | map(attribute='title') | unique | length }} documents -> {{ search }}/indexes/{{ index }}"
+          - "Embedding tokens (charged to {{ team }}): {{ embeddings.json.usage.total_tokens }}"
+          - "'{{ test_question }}' -> {{ test.json.value | map(attribute='section') | join(', ') }}"

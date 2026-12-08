@@ -25,7 +25,7 @@ resource "azurerm_role_assignment" "openai" {
   for_each = var.backends
 
   scope              = each.value.account_id
-  role_definition_id = "/providers/Microsoft.Authorization/roleDefinitions/${local.openai_user}"
+  role_definition_id = "${data.azurerm_subscription.current.id}/providers/Microsoft.Authorization/roleDefinitions/${local.openai_user}"
   principal_id       = azurerm_api_management.main.identity[0].principal_id
   principal_type     = "ServicePrincipal"
 }
@@ -33,7 +33,7 @@ resource "azurerm_role_assignment" "openai" {
 # Token metrics: App Insights local auth is off - logger uses managed identity
 resource "azurerm_role_assignment" "metrics" {
   scope              = var.application_insights_id
-  role_definition_id = "/providers/Microsoft.Authorization/roleDefinitions/${local.metrics_publisher}"
+  role_definition_id = "${data.azurerm_subscription.current.id}/providers/Microsoft.Authorization/roleDefinitions/${local.metrics_publisher}"
   principal_id       = azurerm_api_management.main.identity[0].principal_id
   principal_type     = "ServicePrincipal"
 }
@@ -233,3 +233,6 @@ resource "azurerm_monitor_diagnostic_setting" "gateway" {
     category = "AllMetrics"
   }
 }
+
+# Full role ID - Azure returns it with subscription prefix; short form = replace on EVERY apply
+data "azurerm_subscription" "current" {}

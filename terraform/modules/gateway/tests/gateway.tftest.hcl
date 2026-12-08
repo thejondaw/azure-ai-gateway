@@ -1,6 +1,10 @@
 # Tests - gateway module (mocked Azure, "terraform test" in modules/gateway)
 
 mock_provider "azurerm" {
+  mock_data "azurerm_subscription" {
+    defaults = { id = "/subscriptions/00000000-0000-0000-0000-000000000000" }
+  }
+
   mock_resource "azurerm_api_management" {
     defaults = {
       id       = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.ApiManagement/service/apim-test"

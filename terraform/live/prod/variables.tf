@@ -33,3 +33,15 @@ variable "deployments" {
     capacity = number
   }))
 }
+
+variable "app_image" {
+  description = "RAG app image - built by App workflow on push to main"
+  type        = string
+  default     = "ghcr.io/thejondaw/azure-ai-gateway/rag-app:main"
+}
+
+variable "app_team" {
+  description = "Team the RAG app belongs to - its tokens charged to this team"
+  type        = string
+  default     = "claims"
+}
