@@ -1,0 +1,125 @@
+---
+# Gateway demo: teams call models ONLY through gateway, small team hits token limit, no key = no access
+# After make apply. Run: make demo
+- name: AI gateway demo
+  hosts: localhost
+  connection: local
+  gather_facts: false
+
+  vars:
+    resource_group: rg-aigw-prod
+    deployment: gpt-4.1-mini
+    api_version: "2024-10-21"
+    limited_team: underwriting
+    requests_to_limit: 8
+    question: "In two sentences: what does an insurance underwriter check before issuing a home policy?"
+
+  tasks:
+    - name: Find gateway
+      ansible.builtin.command: az apim list -g {{ resource_group }} --query "[0].{name:name, url:gatewayUrl, id:id}" -o json
+      register: apim_raw
+      changed_when: false
+
+    - name: Find team subscriptions
+      ansible.builtin.command: >-
+        az rest --method get --url "https://management.azure.com{{ apim.id }}/subscriptions?api-version=2024-05-01"
+        --query "value[?name != 'master'].name" -o json
+      register: subs_raw
+      changed_when: false
+      vars:
+        apim: "{{ apim_raw.stdout | from_json }}"
+
+    # Keys ONLY in memory - never printed
+    - name: Read team keys
+      ansible.builtin.command: >-
+        az rest --method post --url "https://management.azure.com{{ apim.id }}/subscriptions/{{ item }}/listSecrets?api-version=2024-05-01"
+        --query primaryKey -o tsv
+      loop: "{{ subs_raw.stdout | from_json }}"
+      register: keys_raw
+      changed_when: false
+      no_log: true
+      vars:
+        apim: "{{ apim_raw.stdout | from_json }}"
+
+    - name: Set facts
+      ansible.builtin.set_fact:
+        gateway: "{{ (apim_raw.stdout | from_json).url }}"
+        team_keys: "{{ dict(keys_raw.results | map(attribute='item') | zip(keys_raw.results | map(attribute='stdout'))) }}"
+        chat_path: "/openai/deployments/{{ deployment }}/chat/completions?api-version={{ api_version }}"
+        chat_body: { messages: [{ role: user, content: "{{ question }}" }], max_tokens: 120 }
+      no_log: true
+
+    - name: 1. Every team through gateway
+      ansible.builtin.uri:
+        url: "{{ gateway }}{{ chat_path }}"
+        method: POST
+        headers: { api-key: "{{ team_keys[item] }}" }
+        body_format: json
+        body: "{{ chat_body }}"
+        timeout: 60
+      loop: "{{ team_keys.keys() | list }}"
+      register: first_call
+      no_log: true
+
+    - name: Show answers
+      ansible.builtin.debug:
+        msg: >-
+          {{ item.item }}: HTTP {{ item.status }}, {{ item.json.usage.total_tokens }} tokens,
+          remaining {{ item.x_ratelimit_remaining_tokens | default('-') }}/min,
+          region {{ item.x_ms_region | default('-') }} -> {{ item.json.choices[0].message.content | truncate(90) }}
+      loop: "{{ first_call.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+
+    - name: 2. Small team keeps calling - token limit per minute - {{ limited_team }}
+      ansible.builtin.uri:
+        url: "{{ gateway }}{{ chat_path }}"
+        method: POST
+        headers: { api-key: "{{ team_keys[limited_team] }}" }
+        body_format: json
+        body: "{{ chat_body }}"
+        status_code: [200, 429]
+        timeout: 60
+      loop: "{{ range(requests_to_limit) | list }}"
+      register: burst
+      no_log: true
+
+    - name: Show limit
+      ansible.builtin.debug:
+        msg: "{{ limited_team }}: {{ burst.results | map(attribute='status') | join(' ') }}"
+
+    - name: Limit enforced
+      ansible.builtin.assert:
+        that: 429 in (burst.results | map(attribute='status') | list)
+        fail_msg: "NO 429 - check llm-token-limit policy of {{ limited_team }}"
+        success_msg: "{{ limited_team }} got 429 - other teams unaffected"
+
+    - name: 3. No key - no access
+      ansible.builtin.uri:
+        url: "{{ gateway }}{{ chat_path }}"
+        method: POST
+        body_format: json
+        body: "{{ chat_body }}"
+        status_code: 401
+
+    - name: Find model endpoint
+      ansible.builtin.command: az cognitiveservices account list -g {{ resource_group }} --query "[0].properties.endpoint" -o tsv
+      register: model_endpoint
+      changed_when: false
+
+    - name: 4. Model endpoint directly - keys disabled, Entra ID ONLY
+      ansible.builtin.uri:
+        url: "{{ model_endpoint.stdout }}openai/deployments/{{ deployment }}/chat/completions?api-version={{ api_version }}"
+        method: POST
+        headers: { api-key: "{{ team_keys[limited_team] }}" }
+        body_format: json
+        body: "{{ chat_body }}"
+        status_code: [401, 403]
+      no_log: true
+
+    - name: Summary
+      ansible.builtin.debug:
+        msg:
+          - "Gateway {{ gateway }}"
+          - "Teams: {{ team_keys.keys() | join(', ') }} - own keys, own limits"
+          - "Token metrics -> App Insights appi-aigw, namespace ai-gateway (2-5 min delay)"

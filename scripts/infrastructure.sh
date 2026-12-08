@@ -36,7 +36,12 @@ purge() {
 terraform -chdir="$dir" init -input=false -backend-config="storage_account_name=$TF_STATE_STORAGE_ACCOUNT"
 case "$action" in
   plan)    terraform -chdir="$dir" plan -lock=false -var "network_mode=$mode" ;;
-  apply)   terraform -chdir="$dir" apply -auto-approve -var "network_mode=$mode" ;;
+  apply)
+    terraform -chdir="$dir" apply -auto-approve -var "network_mode=$mode"
+    {
+      echo "**Gateway:** $(terraform -chdir="$dir" output -raw gateway_url)/openai"
+      echo "**Demo:** \`make demo\` - teams, token limit, no key = no access"
+    } | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}" ;;
   destroy)
     terraform -chdir="$dir" destroy -auto-approve -var "network_mode=$mode"
     purge ;;

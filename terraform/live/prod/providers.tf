@@ -15,3 +15,7 @@ provider "azurerm" {
   resource_provider_registrations = "none" # Registered by bootstrap
   storage_use_azuread             = true   # Shared keys disabled by Policy
 }
+
+provider "azapi" {
+  subscription_id = var.subscription_id
+}
