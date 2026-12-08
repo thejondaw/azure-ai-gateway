@@ -15,4 +15,15 @@ skip-path: # Downloaded, NOT ours (make setup)
   - \.venv
 
 skip-check:
+  # Cost (ADR-0005)
+  - CKV2_AZURE_22  # Cognitive Services customer-managed key - Key Vault + key rotation; Microsoft-managed keys accepted
+
+  # lite mode by design - enterprise mode (stage 7) adds VNet (ADR-0004)
+  - CKV_AZURE_107  # APIM in VNet - Basic v2 has no VNet; Standard v2 integration in enterprise mode
+  - CKV_AZURE_174  # APIM public access - gateway IS the front door; access needs team subscription key
+
+  # False positive
+  - CKV_AZURE_215  # APIM backend https - "http" is protocol TYPE (vs soap); backend URL is https://
+  - CKV_AZURE_247  # OpenAI DLP - outbound IS restricted with EMPTY allowlist; check wants non-empty fqdns
+
   - CKV_GHA_7 # workflow_dispatch inputs - SLSA build rule; Infrastructure is NOT a build

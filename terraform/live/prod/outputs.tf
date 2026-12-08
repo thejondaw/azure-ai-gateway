@@ -8,7 +8,22 @@ output "resource_group" {
   value       = data.azurerm_resource_group.prod.name
 }
 
-output "tags" {
-  description = "Tags of every resource - FinOps & Policy"
-  value       = local.tags
+output "gateway_name" {
+  description = "API Management name"
+  value       = module.gateway.name
+}
+
+output "gateway_url" {
+  description = "Azure OpenAI SDK endpoint = <gateway_url>, path /openai"
+  value       = module.gateway.gateway_url
+}
+
+output "team_subscription_ids" {
+  description = "team -> APIM subscription ID (keys via listSecrets, NEVER in outputs)"
+  value       = module.gateway.team_subscription_ids
+}
+
+output "openai_accounts" {
+  description = "region -> account name"
+  value       = { for key, account in module.openai : key => account.name }
 }

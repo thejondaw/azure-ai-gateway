@@ -1,0 +1,21 @@
+<!-- Team ${team}: token limit per minute & per month - counter shared by ALL team subscriptions -->
+<policies>
+  <inbound>
+    <base />
+    <llm-token-limit counter-key="@(context.Product.Id)"
+      tokens-per-minute="${tokens_per_minute}"
+      token-quota="${monthly_quota}" token-quota-period="Monthly"
+      estimate-prompt-tokens="false"
+      remaining-tokens-header-name="x-ratelimit-remaining-tokens"
+      tokens-consumed-header-name="x-tokens-consumed" />
+  </inbound>
+  <backend>
+    <base />
+  </backend>
+  <outbound>
+    <base />
+  </outbound>
+  <on-error>
+    <base />
+  </on-error>
+</policies>

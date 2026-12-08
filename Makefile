@@ -94,6 +94,10 @@ apply: ## Apply prod via CI & follow: make apply [MODE=enterprise CONFIRM=enterp
 	gh workflow run infrastructure.yaml --ref main -f action=apply -f network_mode=$(MODE) -f confirm=$(CONFIRM)
 	@sleep 5 && gh run watch --exit-status $$(gh run list --workflow infrastructure.yaml --limit 1 --json databaseId --jq '.[0].databaseId')
 
+.PHONY: demo
+demo: ## Gateway demo after apply: teams, token limit (429), no key = no access
+	$(ANSIBLE) $(VENV)/ansible-playbook ansible/demo.yml
+
 .PHONY: destroy
 destroy: ## Destroy prod via CI & follow
 	gh workflow run infrastructure.yaml --ref main -f action=destroy

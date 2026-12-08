@@ -18,12 +18,31 @@ Enterprise AI platform on **Microsoft Azure**: one governed entry point to LLMs 
 | --- | --- | --- |
 | 1 | Research: tiers, prices, region, ADRs | ✅ |
 | 2 | Repository, CI, bootstrap (Ansible): OIDC, state, Policy, budget | ✅ |
-| 3 | Azure OpenAI + API Management: per-team token limits & metrics | ⏳ |
-| 4 | FinOps: cost per team dashboard, alerts | |
+| 3 | Azure OpenAI + API Management: per-team token limits & metrics | ✅ |
+| 4 | FinOps: cost per team dashboard, alerts | ⏳ |
 | 5 | Demo RAG app on Container Apps through the gateway | |
 | 6 | Content Safety, prompt injection tests, evals in CI | |
 | 7 | Enterprise mode: VNet, private endpoints, Policy deny | |
 | 8 | Diagrams, demo script | |
+
+## Gateway
+
+```
+Team app --api-key (team subscription)--> API Management (Basic v2)
+                                            | llm-token-limit per team (TPM + monthly quota)
+                                            | llm-emit-token-metric: Team, Deployment -> App Insights
+                                            | managed identity, NO model keys
+                                            v
+                                   Pool: Azure OpenAI eastus2 (priority 1)
+                                         Azure OpenAI westus3 (priority 2, on 429/5xx - circuit breaker)
+```
+
+| Team | Tokens/min | Tokens/month |
+| --- | --- | --- |
+| `claims` | 20 000 | 2 000 000 |
+| `underwriting` | 500 - hits 429 in demo | 100 000 |
+
+Teams use any Azure OpenAI SDK: endpoint = gateway URL, `api_key` = team subscription key. New team = 1 line in `terraform/live/prod/terraform.tfvars`.
 
 ## Start
 
@@ -54,6 +73,7 @@ make destroy                                 # Or nightly at 08:00 UTC
 | `make check` | fmt, TFLint, `terraform test`, ansible-lint, gitleaks, Checkov, Trivy, actionlint, zizmor, shellcheck |
 | `make plan [MODE=enterprise]` | Plan prod with your `az login` |
 | `make apply` / `make destroy` | Run Infrastructure workflow & follow it |
+| `make demo` | Teams through gateway, token limit 429, no key = no access |
 | `make apply MODE=enterprise CONFIRM=enterprise` | Private network mode, ~1.1 USD/hour |
 | `make bootstrap-check` / `make bootstrap ALERT_EMAIL=` | One-time Azure & GitHub setup (Ansible), dry run first |
 | `make help` | All targets |
