@@ -7,3 +7,8 @@ output "plan_client_id" {
   description = "AZURE_PLAN_CLIENT_ID - read-only plan on pull requests"
   value       = azurerm_user_assigned_identity.github["plan"].client_id
 }
+
+output "finops_workbook_id" {
+  description = "Cost by team dashboard - Azure portal > Monitor > Workbooks"
+  value       = module.finops.workbook_id
+}

@@ -9,6 +9,7 @@ locals {
   tags = { project = "azure-ai-gateway", cost-center = "platform", environment = "prod", network-mode = var.network_mode, managed-by = "terraform" }
 
   regions = { primary = var.location, failover = var.failover_location }
+  teams   = yamldecode(file("${path.root}/../../../config/teams.yaml"))
 }
 
 data "azurerm_resource_group" "prod" {
@@ -55,7 +56,7 @@ module "gateway" {
   application_insights_id                = data.azurerm_application_insights.main.id
   application_insights_connection_string = data.azurerm_application_insights.main.connection_string
   log_analytics_workspace_id             = data.azurerm_log_analytics_workspace.main.id
-  teams                                  = var.teams
+  teams                                  = local.teams
   tags                                   = local.tags
 
   backends = {

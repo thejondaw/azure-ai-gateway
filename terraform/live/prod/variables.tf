@@ -33,12 +33,3 @@ variable "deployments" {
     capacity = number
   }))
 }
-
-variable "teams" {
-  description = "Team = APIM product + subscription with token limits"
-  type = map(object({
-    display_name      = string
-    tokens_per_minute = number
-    monthly_quota     = number
-  }))
-}

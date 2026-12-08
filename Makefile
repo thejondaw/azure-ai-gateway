@@ -61,7 +61,8 @@ tf-test: ## Validate live layers & test modules (mocked providers, NO Azure acce
 
 .PHONY: ansible-lint
 ansible-lint: ## ansible-lint (production profile)
-	cd ansible && PATH=$(CURDIR)/.venv/bin:$$PATH ansible-lint --nocolor
+	@# Builtin callbacks oneline/tree deprecated in core 2.22 - NOT ours
+	cd ansible && PATH=$(CURDIR)/.venv/bin:$$PATH ANSIBLE_DEPRECATION_WARNINGS=false ansible-lint --nocolor
 
 # Security
 
