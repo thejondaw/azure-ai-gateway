@@ -87,9 +87,12 @@ resource "azurerm_role_definition" "purge" {
       "Microsoft.ApiManagement/deletedservices/read",
       "Microsoft.ApiManagement/locations/deletedservices/read",
       "Microsoft.ApiManagement/locations/deletedservices/delete",
+      "Microsoft.ApiManagement/locations/operationResults/read", # Poll purge - without it purge succeeds, apply FAILS
+      "Microsoft.ApiManagement/locations/operationsStatuses/read",
       "Microsoft.CognitiveServices/deletedAccounts/read",
       "Microsoft.CognitiveServices/locations/resourceGroups/deletedAccounts/read",
       "Microsoft.CognitiveServices/locations/resourceGroups/deletedAccounts/delete",
+      "Microsoft.CognitiveServices/locations/operationresults/read",
     ]
   }
 
