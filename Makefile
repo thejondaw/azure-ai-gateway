@@ -100,8 +100,12 @@ demo: ## Gateway demo after apply: teams, token limit (429), no key = no access
 	$(ANSIBLE) $(VENV)/ansible-playbook ansible/demo.yml
 
 .PHONY: rag-data
-rag-data: ## RAG index: chunk data/docs, embed through gateway, upload (after apply)
+rag-data: ## RAG index: run indexer job inside environment (after apply)
 	$(ANSIBLE) $(VENV)/ansible-playbook ansible/rag-data.yml
+
+.PHONY: verify-enterprise
+verify-enterprise: ## Enterprise: PaaS private only, gateway path works, Policy denies public
+	$(ANSIBLE) $(VENV)/ansible-playbook ansible/verify-enterprise.yml
 
 .PHONY: evals
 evals: ## RAG evals against live app (promptfoo): grounded, refusals, attacks blocked

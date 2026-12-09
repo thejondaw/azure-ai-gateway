@@ -1,0 +1,93 @@
+---
+# Enterprise checks (ADR-0004): PaaS reachable ONLY privately, gateway path works, Policy denies public access
+# After make apply MODE=enterprise (CI runs it). Run: make verify-enterprise
+- name: Verify enterprise mode
+  hosts: localhost
+  connection: local
+  gather_facts: false
+
+  vars:
+    resource_group: rg-aigw-prod
+    api_version: "2024-10-21"
+    location: eastus2
+
+  tasks:
+    - name: Find PaaS resources
+      ansible.builtin.command: >-
+        az resource list -g {{ resource_group }} --query
+        "[?type=='Microsoft.CognitiveServices/accounts' || type=='Microsoft.Search/searchServices'].id" -o json
+      register: paas_raw
+      changed_when: false
+
+    - name: Read public access settings
+      ansible.builtin.command: >-
+        az resource show --ids {{ item }} -o json
+        --query "{name:name, public:properties.publicNetworkAccess, endpoint:properties.endpoint}"
+      loop: "{{ paas_raw.stdout | from_json }}"
+      register: paas
+      changed_when: false
+
+    - name: 1. Public network access disabled on models, search, safety
+      ansible.builtin.assert:
+        that: (item.stdout | from_json).public == "Disabled"
+        fail_msg: "{{ (item.stdout | from_json).name }}: public access {{ (item.stdout | from_json).public }}"
+        quiet: true
+      loop: "{{ paas.results }}"
+      loop_control:
+        label: "{{ (item.stdout | from_json).name }}"
+
+    - name: Find gateway & team key
+      ansible.builtin.command: "{{ item }}"
+      loop:
+        - az apim list -g {{ resource_group }} --query "[0].gatewayUrl" -o tsv
+        - >-
+          az rest --method post --query primaryKey -o tsv --url
+          "https://management.azure.com$(az apim list -g {{ resource_group }} --query '[0].id' -o tsv)/subscriptions/claims/listSecrets?api-version=2024-05-01"
+      register: gw
+      changed_when: false
+      no_log: true
+
+    - name: Set facts
+      ansible.builtin.set_fact:
+        accounts: "{{ paas.results | map(attribute='stdout') | map('from_json') | list }}"
+        token_cmd: az account get-access-token --resource https://cognitiveservices.azure.com --query accessToken -o tsv
+        chat: openai/deployments/gpt-4.1-mini/chat/completions?api-version={{ api_version }}
+
+    # Runner is on the internet: model endpoint MUST refuse, even with valid Entra ID token
+    - name: 2. Model endpoint from internet - refused (403)
+      ansible.builtin.uri:
+        url: "{{ (accounts | selectattr('endpoint', 'search', 'openai') | first).endpoint }}{{ chat }}"
+        method: POST
+        headers:
+          Authorization: "Bearer {{ lookup('ansible.builtin.pipe', token_cmd) }}"
+        body_format: json
+        body: { messages: [{ role: user, content: ping }] }
+        status_code: 403
+      no_log: true
+
+    - name: 3. Same call through gateway - reaches model over private endpoint (200)
+      ansible.builtin.uri:
+        url: "{{ gw.results[0].stdout }}/{{ chat }}"
+        method: POST
+        headers: { api-key: "{{ gw.results[1].stdout }}" }
+        body_format: json
+        body: { messages: [{ role: user, content: Say OK }], max_tokens: 5 }
+        timeout: 60
+      register: via_gateway
+      no_log: true
+
+    # Policy evaluates BEFORE resource provider - nothing is created
+    - name: 4. Policy - public AI account in enterprise is denied
+      ansible.builtin.command: >-
+        az cognitiveservices account create -g {{ resource_group }} -n policy-probe-{{ 99999 | random }} -l {{ location }}
+        --kind ContentSafety --sku S0 --tags network-mode=enterprise --yes
+      register: probe
+      changed_when: false
+      failed_when: "'RequestDisallowedByPolicy' not in probe.stderr"
+
+    - name: Summary
+      ansible.builtin.debug:
+        msg:
+          - "Private ONLY: {{ accounts | map(attribute='name') | join(', ') }}"
+          - "Model from internet: 403. Through gateway: HTTP {{ via_gateway.status }}"
+          - "Policy denied public AI account in enterprise: RequestDisallowedByPolicy"

@@ -93,3 +93,9 @@ variable "harm_threshold" {
     error_message = "Threshold 0 (strictest) - 7."
   }
 }
+
+variable "subnet_id" {
+  description = "enterprise: outbound VNet integration (Standard v2 ONLY) - backends via private endpoints. null = lite"
+  type        = string
+  default     = null
+}

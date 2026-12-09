@@ -2,7 +2,12 @@
 # Models ONLY through gateway with team key, Search with managed identity
 
 locals {
-  search_index_reader = "1407120a-92aa-4202-b7e9-c0e197c71c8f" # Search Index Data Reader
+  search_index_reader      = "1407120a-92aa-4202-b7e9-c0e197c71c8f" # Search Index Data Reader - app
+  search_index_contributor = "8ebe5a00-799e-43f5-93ac-243d3dce84a7" # Search Index Data Contributor - indexer
+  search_service_contrib   = "7ca78c08-252a-4471-8644-bb5ff32d4ba0" # Search Service Contributor - indexer creates index
+
+  # Same config for app & indexer job
+  env = merge(var.env, { GATEWAY_URL = var.gateway_url, SEARCH_ENDPOINT = var.search_endpoint })
 }
 
 # Logs via diagnostic setting - environment NEVER gets workspace shared key
@@ -12,6 +17,17 @@ resource "azurerm_container_app_environment" "main" {
   location            = var.location
   logs_destination    = "azure-monitor"
   tags                = var.tags
+
+  # enterprise: inside VNet - reaches private Search & gateway path; ingress stays public (demo UI)
+  infrastructure_subnet_id = var.subnet_id
+
+  dynamic "workload_profile" {
+    for_each = var.subnet_id == null ? [] : ["Consumption"]
+    content {
+      name                  = workload_profile.value
+      workload_profile_type = workload_profile.value # Pay per use, scale to zero
+    }
+  }
 }
 
 resource "azurerm_monitor_diagnostic_setting" "environment" {
@@ -70,18 +86,8 @@ resource "azurerm_container_app" "main" {
         secret_name = "team-key"
       }
 
-      env {
-        name  = "GATEWAY_URL"
-        value = var.gateway_url
-      }
-
-      env {
-        name  = "SEARCH_ENDPOINT"
-        value = var.search_endpoint
-      }
-
       dynamic "env" {
-        for_each = var.env
+        for_each = local.env
         content {
           name  = env.key
           value = env.value
@@ -106,3 +112,61 @@ resource "azurerm_role_assignment" "search" {
 
 # Full role ID - Azure returns it with subscription prefix; short form = replace on EVERY apply
 data "azurerm_subscription" "current" {}
+
+# Indexer: runs INSIDE network (enterprise Search is private). Started by make rag-data
+resource "azurerm_container_app_job" "indexer" {
+  name                         = "caj-${var.name}-indexer"
+  container_app_environment_id = azurerm_container_app_environment.main.id
+  resource_group_name          = var.resource_group_name
+  location                     = var.location
+  replica_timeout_in_seconds   = 300
+  replica_retry_limit          = 1
+  workload_profile_name        = var.subnet_id == null ? null : "Consumption"
+  tags                         = var.tags
+
+  manual_trigger_config {
+    parallelism              = 1
+    replica_completion_count = 1
+  }
+
+  identity {
+    type = "SystemAssigned"
+  }
+
+  secret {
+    name  = "team-key"
+    value = var.team_key
+  }
+
+  template {
+    container {
+      name    = "indexer"
+      image   = var.image
+      command = ["python", "indexer.py"]
+      cpu     = 0.25
+      memory  = "0.5Gi"
+
+      env {
+        name        = "TEAM_KEY"
+        secret_name = "team-key"
+      }
+
+      dynamic "env" {
+        for_each = local.env
+        content {
+          name  = env.key
+          value = env.value
+        }
+      }
+    }
+  }
+}
+
+resource "azurerm_role_assignment" "indexer" {
+  for_each = { index = local.search_index_contributor, schema = local.search_service_contrib }
+
+  scope              = var.search_id
+  role_definition_id = "${data.azurerm_subscription.current.id}/providers/Microsoft.Authorization/roleDefinitions/${each.value}"
+  principal_id       = azurerm_container_app_job.indexer.identity[0].principal_id
+  principal_type     = "ServicePrincipal"
+}

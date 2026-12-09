@@ -8,6 +8,9 @@ mock_provider "azurerm" {
   mock_resource "azurerm_container_app_environment" {
     defaults = { id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.App/managedEnvironments/cae" }
   }
+  mock_resource "azurerm_container_app_job" {
+    defaults = { identity = { principal_id = "00000000-0000-0000-0000-000000000002" } }
+  }
   mock_resource "azurerm_container_app" {
     defaults = {
       identity = { principal_id = "00000000-0000-0000-0000-000000000001" }
@@ -55,6 +58,35 @@ run "app" {
   assert {
     condition     = output.url == "https://ca-aigw-rag.example.azurecontainerapps.io"
     error_message = "URL from ingress FQDN."
+  }
+}
+
+# Test - Indexer job writes index, app only reads
+run "indexer" {
+  command = apply
+
+  assert {
+    condition     = join(" ", azurerm_container_app_job.indexer.template[0].container[0].command) == "python indexer.py"
+    error_message = "Indexer runs indexer.py from the same image."
+  }
+
+  assert {
+    condition     = length(azurerm_role_assignment.indexer) == 2 && azurerm_role_assignment.indexer["index"].principal_id != azurerm_role_assignment.search.principal_id
+    error_message = "Write rights ONLY for indexer identity, not for app."
+  }
+}
+
+# Test - Enterprise: environment in VNet with Consumption profile
+run "vnet" {
+  command = plan
+
+  variables {
+    subnet_id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet/subnets/snet-app"
+  }
+
+  assert {
+    condition     = azurerm_container_app_environment.main.infrastructure_subnet_id == var.subnet_id && one(azurerm_container_app_environment.main.workload_profile).workload_profile_type == "Consumption"
+    error_message = "Enterprise environment in VNet, still pay per use."
   }
 }
 

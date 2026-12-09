@@ -3,10 +3,10 @@ name: App
 
 on:
   pull_request:
-    paths: [app/**, .github/workflows/app.yaml]
+    paths: [app/**, data/docs/**, .dockerignore, .github/workflows/app.yaml]
   push:
     branches: [main]
-    paths: [app/**, .github/workflows/app.yaml]
+    paths: [app/**, data/docs/**, .dockerignore, .github/workflows/app.yaml]
   workflow_dispatch:
 
 permissions:
@@ -48,7 +48,8 @@ jobs:
       - name: Build & push
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
-          context: app
+          context: .
+          file: app/Dockerfile
           push: ${{ env.PUSH == 'true' }}
           tags: ${{ env.IMAGE }}:main,${{ env.IMAGE }}:${{ github.sha }}
           labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}

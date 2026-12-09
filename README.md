@@ -22,7 +22,7 @@ Enterprise AI platform on **Microsoft Azure**: one governed entry point to LLMs 
 | 4 | FinOps: cost per team dashboard, alerts | ✅ |
 | 5 | Demo RAG app on Container Apps through the gateway | ✅ |
 | 6 | Content Safety, prompt injection tests, evals in CI | ✅ |
-| 7 | Enterprise mode: VNet, private endpoints, Policy deny | |
+| 7 | Enterprise mode: VNet, private endpoints, Policy deny | ✅ code, ⏳ live run |
 | 8 | Diagrams, demo script | |
 
 ## Gateway
@@ -71,7 +71,7 @@ Browser -> Container App (scale to zero) --team key--> Gateway -> text-embedding
            AI Search Free: hybrid search (keywords + vectors) over data/docs
 ```
 
-- **Documents:** `data/docs/` - FICTIONAL insurer, `## ` section = chunk. `make rag-data` embeds through gateway & uploads
+- **Documents:** `data/docs/` - FICTIONAL insurer, `## ` section = chunk. Baked into image; indexer job embeds through gateway & uploads (`make rag-data`)
 - **Image:** GHCR, built by App workflow on main - free (ACR Basic ~5 USD/month)
 - **Tokens** charged to team `claims` (`app_team`) - visible in FinOps workbook
 
@@ -109,7 +109,8 @@ make destroy                                 # Or nightly at 08:00 UTC
 | `make check` | fmt, TFLint, `terraform test`, ansible-lint, gitleaks, Checkov, Trivy, actionlint, zizmor, shellcheck |
 | `make plan [MODE=enterprise]` | Plan prod with your `az login` |
 | `make apply` / `make destroy` | Run Infrastructure workflow & follow it |
-| `make rag-data` | RAG index: chunk `data/docs`, embed through gateway, upload |
+| `make rag-data` | RAG index: run indexer job inside environment |
+| `make verify-enterprise` | Enterprise: private only, gateway path works, Policy denies public |
 | `make evals` | RAG evals against live app (promptfoo) |
 | `make demo` | Teams through gateway, token limit 429, no key = no access |
 | `make apply MODE=enterprise CONFIRM=enterprise` | Private network mode, ~1.1 USD/hour |

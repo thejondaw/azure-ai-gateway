@@ -32,3 +32,13 @@ output "app_url" {
   description = "RAG demo app"
   value       = module.app.url
 }
+
+output "indexer_job" {
+  description = "RAG indexer - make rag-data"
+  value       = module.app.indexer_job
+}
+
+output "private_endpoint_ips" {
+  description = "enterprise: PaaS private IPs"
+  value       = local.lite ? {} : module.network[0].private_endpoint_ips
+}
