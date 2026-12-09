@@ -17,19 +17,21 @@ if [[ "$action" == apply && "$mode" == enterprise && "${CONFIRM:-}" != enterpris
   exit 1
 fi
 
-# Purge ONLY what this resource group soft-deleted
+# Purge ONLY what this resource group soft-deleted. ASYNC: start & go - Azure purge can take 30+ min, nothing to wait for
+# Soft-deleted = no cost, but blocks name & model quota (ADR-0008)
 purge() {
-  local name location
+  local sub name location
+  sub=$(az account show --query id -o tsv)
   while IFS=$'\t' read -r name location; do
     [[ -n "$name" ]] || continue
     echo "Purge API Management $name"
-    az apim deletedservice purge --service-name "$name" --location "$location" -o none || true
+    az rest --method delete -o none --url "https://management.azure.com/subscriptions/$sub/providers/Microsoft.ApiManagement/locations/$location/deletedservices/$name?api-version=2024-05-01" || true
   done < <(az apim deletedservice list --query "[?contains(serviceId || properties.serviceId || '', '/resourceGroups/$resource_group/')].[name, location]" -o tsv)
 
   while IFS=$'\t' read -r name location; do
     [[ -n "$name" ]] || continue
     echo "Purge Cognitive Services $name"
-    az cognitiveservices account purge -n "$name" -g "$resource_group" -l "$location" -o none || true
+    az rest --method delete -o none --url "https://management.azure.com/subscriptions/$sub/providers/Microsoft.CognitiveServices/locations/$location/resourceGroups/$resource_group/deletedAccounts/$name?api-version=2024-10-01" || true
   done < <(az cognitiveservices account list-deleted --query "[?contains(id, '/resourceGroups/$resource_group/')].[name, location]" -o tsv)
 }
 
@@ -54,6 +56,8 @@ case "$action" in
       echo "**Demo:** \`make demo\` - teams, token limit, no key = no access"
     } | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}" ;;
   destroy)
-    terraform -chdir="$dir" destroy -auto-approve -var "network_mode=$mode"
-    purge ;;
+    rc=0
+    terraform -chdir="$dir" destroy -auto-approve -var "network_mode=$mode" || rc=$?
+    purge # Even after failed destroy - whatever got deleted is freed
+    exit "$rc" ;;
 esac
