@@ -1,10 +1,10 @@
 provider "azurerm" {
   features {
     cognitive_account {
-      purge_soft_delete_on_destroy = true # Soft-deleted account blocks name & model quota (ADR-0008)
+      purge_soft_delete_on_destroy = false # Purge can take 30+ min - scripts/infrastructure.sh starts it async (ADR-0008)
     }
     api_management {
-      purge_soft_delete_on_destroy = true # Name blocked 48 h otherwise
+      purge_soft_delete_on_destroy = false # Same - script purges, no polling
       recover_soft_deleted         = false
     }
     resource_group {
