@@ -92,8 +92,7 @@ plan: ## Plan prod locally (your az login): make plan [MODE=enterprise]
 
 .PHONY: apply
 apply: ## Apply prod via CI & follow: make apply [MODE=enterprise CONFIRM=enterprise]
-	gh workflow run infrastructure.yaml --ref main -f action=apply -f network_mode=$(MODE) -f confirm=$(CONFIRM)
-	@sleep 5 && gh run watch --exit-status $$(gh run list --workflow infrastructure.yaml --limit 1 --json databaseId --jq '.[0].databaseId')
+	./scripts/run-workflow.sh -f action=apply -f network_mode=$(MODE) -f confirm=$(CONFIRM)
 
 .PHONY: demo
 demo: ## Gateway demo after apply: teams, token limit (429), no key = no access
@@ -116,5 +115,4 @@ evals: ## RAG evals against live app (promptfoo): grounded, refusals, attacks bl
 
 .PHONY: destroy
 destroy: ## Destroy prod via CI & follow
-	gh workflow run infrastructure.yaml --ref main -f action=destroy
-	@sleep 5 && gh run watch --exit-status $$(gh run list --workflow infrastructure.yaml --limit 1 --json databaseId --jq '.[0].databaseId')
+	./scripts/run-workflow.sh -f action=destroy
