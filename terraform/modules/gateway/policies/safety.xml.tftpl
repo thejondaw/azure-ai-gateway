@@ -1,0 +1,24 @@
+<!-- Chat: Content Safety BEFORE model. Blocked = 403, no model tokens spent -->
+<policies>
+  <inbound>
+    <base />
+    <!-- shield-prompt: jailbreak & prompt injection (Prompt Shields) -->
+    <llm-content-safety backend-id="${backend}" shield-prompt="true">
+      <categories output-type="EightSeverityLevels">
+        <category name="Hate" threshold="${threshold}" />
+        <category name="SelfHarm" threshold="${threshold}" />
+        <category name="Sexual" threshold="${threshold}" />
+        <category name="Violence" threshold="${threshold}" />
+      </categories>
+    </llm-content-safety>
+  </inbound>
+  <backend>
+    <base />
+  </backend>
+  <outbound>
+    <base />
+  </outbound>
+  <on-error>
+    <base />
+  </on-error>
+</policies>

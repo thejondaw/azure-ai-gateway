@@ -37,6 +37,8 @@ async def gateway(path: str, body: dict) -> httpx.Response:
     r = await http.post(f"{GATEWAY}/openai/deployments/{path}?api-version={OPENAI_API}", json=body, headers={"api-key": TEAM_KEY})
     if r.status_code == 429:  # Team token limit - surface it, it's the FinOps story
         raise HTTPException(429, f"Team token limit reached, retry after {r.headers.get('retry-after', '?')} s")
+    if r.status_code == 403:  # Gateway Content Safety: prompt attack or harmful content - model never called
+        raise HTTPException(400, "Request blocked by content safety policy")
     r.raise_for_status()
     return r
 

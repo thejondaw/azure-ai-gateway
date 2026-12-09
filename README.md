@@ -21,7 +21,7 @@ Enterprise AI platform on **Microsoft Azure**: one governed entry point to LLMs 
 | 3 | Azure OpenAI + API Management: per-team token limits & metrics | ✅ |
 | 4 | FinOps: cost per team dashboard, alerts | ✅ |
 | 5 | Demo RAG app on Container Apps through the gateway | ✅ |
-| 6 | Content Safety, prompt injection tests, evals in CI | ⏳ |
+| 6 | Content Safety, prompt injection tests, evals in CI | ✅ |
 | 7 | Enterprise mode: VNet, private endpoints, Policy deny | |
 | 8 | Diagrams, demo script | |
 
@@ -75,6 +75,11 @@ Browser -> Container App (scale to zero) --team key--> Gateway -> text-embedding
 - **Image:** GHCR, built by App workflow on main - free (ACR Basic ~5 USD/month)
 - **Tokens** charged to team `claims` (`app_team`) - visible in FinOps workbook
 
+## Safety & evals
+
+- **Gateway Content Safety** (all teams): Prompt Shields + harm categories on every chat call. Blocked = 403 before model, 0 model tokens
+- **Evals** ([evals/](evals/README.md)): 11 promptfoo checks - grounded facts, refusals, attacks blocked. Run after every apply, failed = red deploy (ADR-0012)
+
 ## Start
 
 Tools: [mise](https://mise.jdx.dev) (versions in [mise.toml](mise.toml)), `az`, `gh`, `make`.
@@ -105,6 +110,7 @@ make destroy                                 # Or nightly at 08:00 UTC
 | `make plan [MODE=enterprise]` | Plan prod with your `az login` |
 | `make apply` / `make destroy` | Run Infrastructure workflow & follow it |
 | `make rag-data` | RAG index: chunk `data/docs`, embed through gateway, upload |
+| `make evals` | RAG evals against live app (promptfoo) |
 | `make demo` | Teams through gateway, token limit 429, no key = no access |
 | `make apply MODE=enterprise CONFIRM=enterprise` | Private network mode, ~1.1 USD/hour |
 | `make bootstrap-check` / `make bootstrap ALERT_EMAIL=` | One-time Azure & GitHub setup (Ansible), dry run first |
@@ -127,6 +133,7 @@ terraform/live/global/      Bootstrap layer: CI identities, RBAC, logs, budget, 
 terraform/live/prod/        Ephemeral environment - applied by CI
 app/                        RAG demo app (FastAPI) - image in GHCR
 data/docs/                  RAG documents (fictional)
+evals/                      promptfoo evals: quality & attacks
 config/teams.yaml           Teams & token limits - ONE source for gateway, FinOps, demo
 terraform/modules/          Tested modules (terraform test, mocked Azure)
 ansible/                    Configuration & data plane: bootstrap, later search index & demo data

@@ -69,7 +69,7 @@ jobs:
       - name: Install tools
         uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
         with:
-          install_args: terraform
+          install_args: ${{ inputs.action == 'apply' && 'terraform uv node npm:promptfoo' || 'terraform' }}
 
       - name: Azure login (OIDC)
         uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
@@ -83,6 +83,23 @@ jobs:
           start=$(date +%s)
           scripts/infrastructure.sh "$ACTION"
           echo "**$ACTION** \`$NETWORK_MODE\`: $(( ($(date +%s) - start) / 60 )) min" >> "$GITHUB_STEP_SUMMARY"
+
+      # After apply: data plane (ADR-0011) & quality gate (ADR-0012). Failed evals = red deploy
+      - name: RAG index
+        if: inputs.action == 'apply'
+        run: |
+          uv venv --quiet --python 3.13 .venv
+          uv pip install --quiet --python .venv -r ansible/requirements.txt
+          make rag-data
+
+      - name: Evals
+        if: inputs.action == 'apply'
+        shell: bash
+        run: |
+          sleep 60 # New role assignment app -> Search propagates
+          set -o pipefail
+          make evals | tee evals.log
+          echo "**Evals:** $(grep -E 'passed|failed' evals.log | tr '\n' ' ')" >> "$GITHUB_STEP_SUMMARY"
 
   nightly-destroy:
     name: Nightly destroy

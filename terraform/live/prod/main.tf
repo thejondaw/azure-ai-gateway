@@ -31,6 +31,11 @@ data "azurerm_search_service" "main" {
   resource_group_name = "rg-${local.name}-global"
 }
 
+data "azurerm_cognitive_account" "content_safety" {
+  name                = "cs-${local.name}-${substr(sha1(var.subscription_id), 0, 6)}"
+  resource_group_name = "rg-${local.name}-global"
+}
+
 # New suffix every apply - soft-deleted APIM & OpenAI names never clash (ADR-0008)
 resource "random_string" "suffix" {
   length  = 5
@@ -62,6 +67,7 @@ module "gateway" {
   application_insights_connection_string = data.azurerm_application_insights.main.connection_string
   log_analytics_workspace_id             = data.azurerm_log_analytics_workspace.main.id
   teams                                  = local.teams
+  content_safety                         = { id = data.azurerm_cognitive_account.content_safety.id, endpoint = data.azurerm_cognitive_account.content_safety.endpoint }
   tags                                   = local.tags
 
   backends = {

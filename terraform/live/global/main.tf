@@ -65,6 +65,8 @@ resource "azurerm_role_assignment" "github" {
     deploy_logs   = { id = "deploy", scope = azurerm_log_analytics_workspace.main.id, role = "Log Analytics Contributor" } # Diagnostic settings
     deploy_purge  = { id = "deploy", scope = local.subscription_scope, role = azurerm_role_definition.purge.name }
     deploy_state  = { id = "deploy", scope = "${var.state_storage_account_id}/blobServices/default/containers/tfstate", role = "Storage Blob Data Contributor" }
+    deploy_index  = { id = "deploy", scope = azurerm_search_service.main.id, role = "Search Index Data Contributor" } # CI fills RAG index after apply
+    deploy_schema = { id = "deploy", scope = azurerm_search_service.main.id, role = "Search Service Contributor" }
     plan_prod     = { id = "plan", scope = azurerm_resource_group.prod.id, role = "Reader" }
     plan_global   = { id = "plan", scope = azurerm_resource_group.global.id, role = "Reader" }
     plan_state    = { id = "plan", scope = "${var.state_storage_account_id}/blobServices/default/containers/tfstate", role = "Storage Blob Data Reader" } # plan -lock=false
@@ -103,8 +105,9 @@ resource "azurerm_role_definition" "purge" {
 resource "azurerm_role_assignment" "github_rbac" {
   for_each = {
     prod    = azurerm_resource_group.prod.id
-    metrics = azurerm_application_insights.main.id # APIM token metrics, managed identity
-    search  = azurerm_search_service.main.id       # RAG app reads index with managed identity
+    metrics = azurerm_application_insights.main.id        # APIM token metrics, managed identity
+    search  = azurerm_search_service.main.id              # RAG app reads index with managed identity
+    safety  = azurerm_cognitive_account.content_safety.id # Gateway calls Content Safety with managed identity
   }
 
   scope                = each.value
@@ -276,4 +279,23 @@ resource "azurerm_role_assignment" "search_admin" {
   scope                = azurerm_search_service.main.id
   role_definition_name = each.value
   principal_id         = data.azuread_client_config.current.object_id
+}
+
+# Content Safety: Prompt Shields & harm categories for gateway. F0 - ONE per subscription, 5K records/month, kept between sessions
+
+resource "azurerm_cognitive_account" "content_safety" {
+  #checkov:skip=CKV_AZURE_134:Gateway in lite mode calls it over public endpoint; Entra ID ONLY, keys disabled
+  name                          = "cs-${local.name}-${substr(sha1(var.subscription_id), 0, 6)}"
+  resource_group_name           = azurerm_resource_group.global.name
+  location                      = var.location
+  kind                          = "ContentSafety"
+  sku_name                      = "F0"
+  custom_subdomain_name         = "cs-${local.name}-${substr(sha1(var.subscription_id), 0, 6)}" # Entra ID auth needs it
+  local_auth_enabled            = false
+  public_network_access_enabled = true
+  tags                          = local.tags
+
+  identity {
+    type = "SystemAssigned"
+  }
 }

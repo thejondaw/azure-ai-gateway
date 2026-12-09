@@ -103,6 +103,13 @@ demo: ## Gateway demo after apply: teams, token limit (429), no key = no access
 rag-data: ## RAG index: chunk data/docs, embed through gateway, upload (after apply)
 	$(ANSIBLE) $(VENV)/ansible-playbook ansible/rag-data.yml
 
+.PHONY: evals
+evals: ## RAG evals against live app (promptfoo): grounded, refusals, attacks blocked
+	@url=$$(az containerapp list -g rg-aigw-prod --query "[0].properties.configuration.ingress.fqdn" -o tsv); \
+	test -n "$$url" || { echo "No app - make apply first"; exit 1; }; \
+	APP_URL=https://$$url PROMPTFOO_DISABLE_TELEMETRY=1 PROMPTFOO_DISABLE_UPDATE=1 \
+	  promptfoo eval -c evals/promptfooconfig.yaml --no-progress-bar --no-cache --no-write
+
 .PHONY: destroy
 destroy: ## Destroy prod via CI & follow
 	gh workflow run infrastructure.yaml --ref main -f action=destroy
