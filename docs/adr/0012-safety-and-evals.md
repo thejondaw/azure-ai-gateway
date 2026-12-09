@@ -34,6 +34,6 @@
 ## Consequences
 
 - One policy protects every current & future team - no per-app work
-- Content Safety F0 limit: ~5K chat calls/month. Over limit -> Content Safety 429 -> gateway error. Production: S0
+- Content Safety F0 limit: ~5K chat calls/month AND low rate. **Live test:** 20 parallel requests -> 16 got 403 "Request failed content safety check", even "Say OK". Policy fails CLOSED when check can't run - secure, but false blocks under load. Production: S0 (enterprise mode already uses S0)
 - Eval gate is AFTER merge, not before: regression reaches main, is caught at next apply. Acceptable for ephemeral demo; production: staging environment + evals on PR
 - Deterministic asserts miss style & partial hallucinations - next step: LLM-as-judge (model-graded) with grader through the same gateway
