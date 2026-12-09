@@ -21,12 +21,10 @@ resource "azurerm_container_app_environment" "main" {
   # enterprise: inside VNet - reaches private Search & gateway path; ingress stays public (demo UI)
   infrastructure_subnet_id = var.subnet_id
 
-  dynamic "workload_profile" {
-    for_each = var.subnet_id == null ? [] : ["Consumption"]
-    content {
-      name                  = workload_profile.value
-      workload_profile_type = workload_profile.value # Pay per use, scale to zero
-    }
+  # Azure adds it to EVERY new environment - declared, or Terraform drifts on each apply
+  workload_profile {
+    name                  = "Consumption"
+    workload_profile_type = "Consumption" # Pay per use, scale to zero
   }
 }
 
@@ -49,6 +47,7 @@ resource "azurerm_container_app" "main" {
   container_app_environment_id = azurerm_container_app_environment.main.id
   resource_group_name          = var.resource_group_name
   revision_mode                = "Single"
+  workload_profile_name        = "Consumption"
   tags                         = var.tags
 
   identity {
@@ -121,7 +120,7 @@ resource "azurerm_container_app_job" "indexer" {
   location                     = var.location
   replica_timeout_in_seconds   = 300
   replica_retry_limit          = 1
-  workload_profile_name        = var.subnet_id == null ? null : "Consumption"
+  workload_profile_name        = "Consumption"
   tags                         = var.tags
 
   manual_trigger_config {
