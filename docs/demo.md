@@ -9,7 +9,7 @@
 | 1:00 | Terminal: `make demo` | Two teams, own keys, own limits. Underwriting hits its 500 tokens/min - **429**, claims unaffected. Prompt attack - **403** from Content Safety before model. No key - **401**. Direct model call - refused |
 | 2:00 | RAG app: "Is water damage from a burst pipe covered?" | Team app built on the platform: answer with citations, tokens charged to team claims. Then "What is the capital of France?" - "I don't know": answers ONLY from documents |
 | 2:45 | Portal: workbook "AI platform - cost by team" | Chargeback: tokens x price per team, quota used, 429s. Burn rate alert warns BEFORE a team hits its quota. Finance & teams see it via Entra groups, read-only |
-| 3:30 | Workflow run summary: evals | Every deploy fills index & runs 11 evals: facts with citations, refusals, jailbreak blocked. Failed eval = red deploy |
+| 3:30 | Workflow run summary: evals | Every deploy fills index & runs 12 evals: facts with citations, refusals, jailbreak blocked. Failed eval = red deploy |
 | 4:00 | `terraform/live/prod/main.tf`, `network_mode` + [enterprise diagram](architecture.md#enterprise-one-demo-session-113-usdhour) | Private network is a flag: same code -> VNet, private endpoints, Policy DENY. ~1.13 USD/hour, so one session then destroy. `make verify-enterprise` proves: model from internet 403, through gateway 200, Policy blocks public account |
 | 4:30 | [ADRs](adr/), CI checks, `make destroy` | Every decision with price in ADR. No secrets in CI - OIDC. Environment ephemeral: nightly destroy, budget 20 USD. Whole project ~14 USD |
 

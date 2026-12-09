@@ -33,14 +33,24 @@ purge() {
   done < <(az cognitiveservices account list-deleted --query "[?contains(id, '/resourceGroups/$resource_group/')].[name, location]" -o tsv)
 }
 
+# App image by DIGEST: tag :main moves, Terraform sees no change & never rolls new revision
+app_image() {
+  local repo="${GITHUB_REPOSITORY:-thejondaw/azure-ai-gateway}/rag-app" token digest
+  token=$(curl -fsS "https://ghcr.io/token?scope=repository:$repo:pull" | jq -r .token)
+  digest=$(curl -fsSI -H "Authorization: Bearer $token" -H "Accept: application/vnd.oci.image.index.v1+json" \
+    "https://ghcr.io/v2/$repo/manifests/main" | tr -d '\r' | awk -F': ' 'tolower($1) == "docker-content-digest" {print $2}')
+  [[ "$digest" == sha256:* ]] || { echo "No image ghcr.io/$repo:main - App workflow" >&2; exit 1; }
+  echo "ghcr.io/$repo@$digest"
+}
+
 terraform -chdir="$dir" init -input=false -backend-config="storage_account_name=$TF_STATE_STORAGE_ACCOUNT"
 case "$action" in
-  plan)    terraform -chdir="$dir" plan -lock=false -var "network_mode=$mode" ;;
+  plan)    terraform -chdir="$dir" plan -lock=false -var "network_mode=$mode" -var "app_image=$(app_image)" ;;
   apply)
-    terraform -chdir="$dir" apply -auto-approve -var "network_mode=$mode"
+    terraform -chdir="$dir" apply -auto-approve -var "network_mode=$mode" -var "app_image=$(app_image)"
     {
       echo "**Gateway:** $(terraform -chdir="$dir" output -raw gateway_url)/openai"
-      echo "**RAG app:** $(terraform -chdir="$dir" output -raw app_url) - first: \`make rag-data\`"
+      echo "**RAG app:** $(terraform -chdir="$dir" output -raw app_url) - index & evals: next steps"
       echo "**Demo:** \`make demo\` - teams, token limit, no key = no access"
     } | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}" ;;
   destroy)
