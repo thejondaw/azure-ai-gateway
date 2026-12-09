@@ -9,3 +9,8 @@ underwriting: # Small limit - hits 429 in demo
   display_name: Underwriting
   tokens_per_minute: 500
   monthly_quota: 100000
+
+assistant: # Company chat for all employees - own line in chargeback
+  display_name: Company assistant
+  tokens_per_minute: 30000
+  monthly_quota: 1000000

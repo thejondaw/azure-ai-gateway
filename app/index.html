@@ -3,33 +3,148 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Insurance policy assistant</title>
+<title>Contoso AI assistant</title>
 <style>
-  body { font: 16px/1.5 system-ui, sans-serif; max-width: 720px; margin: 3rem auto; padding: 0 1rem; color: #1a1a1a; }
-  h1 { font-size: 1.4rem; } small { color: #666; }
-  form { display: flex; gap: .5rem; } input { flex: 1; padding: .6rem; font: inherit; } button { padding: .6rem 1rem; font: inherit; cursor: pointer; }
-  #answer { white-space: pre-wrap; margin-top: 1.5rem; } #meta { color: #666; font-size: .875rem; margin-top: 1rem; }
+  :root { --bg: #f7f7f8; --card: #fff; --text: #1a1a1a; --muted: #6b6b6b; --line: #e3e3e6; --accent: #2f5bea; --user: #eef2ff; --code: #f2f2f4; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #17181b; --card: #202125; --text: #ececef; --muted: #9a9aa2; --line: #33343a; --accent: #7c9bff; --user: #262b3d; --code: #2a2b30; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.55 system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); height: 100vh; display: flex; flex-direction: column; }
+  header { display: flex; align-items: center; gap: 1rem; padding: .75rem 1.25rem; border-bottom: 1px solid var(--line); background: var(--card); }
+  header h1 { font-size: 1rem; margin: 0; font-weight: 600; }
+  nav { display: flex; gap: .25rem; }
+  nav button { border: 1px solid var(--line); background: none; color: var(--text); padding: .35rem .8rem; border-radius: 999px; cursor: pointer; font: inherit; font-size: .875rem; }
+  nav button[aria-selected="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+  #user { margin-left: auto; color: var(--muted); font-size: .85rem; }
+  #user a { color: var(--muted); }
+  main { flex: 1; overflow-y: auto; padding: 1.5rem 1rem; }
+  #log { max-width: 780px; margin: 0 auto; display: flex; flex-direction: column; gap: 1rem; }
+  .hint { color: var(--muted); text-align: center; margin-top: 15vh; }
+  .hint b { color: var(--text); }
+  .msg { padding: .75rem 1rem; border-radius: 12px; max-width: 100%; overflow-wrap: anywhere; }
+  .msg.user { background: var(--user); align-self: flex-end; max-width: 85%; white-space: pre-wrap; }
+  .msg.bot { background: var(--card); border: 1px solid var(--line); }
+  .msg.error { border-color: #d9534f; color: #d9534f; }
+  .msg p { margin: .4rem 0; } .msg ul, .msg ol { margin: .4rem 0; padding-left: 1.4rem; }
+  .msg h3, .msg h4 { margin: .6rem 0 .3rem; font-size: 1rem; }
+  .msg pre { background: var(--code); padding: .75rem; border-radius: 8px; overflow-x: auto; margin: .5rem 0; }
+  .msg code { font: .875em ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .msg :not(pre) > code { background: var(--code); padding: .1rem .3rem; border-radius: 4px; }
+  .meta { color: var(--muted); font-size: .78rem; margin-top: .5rem; }
+  footer { border-top: 1px solid var(--line); background: var(--card); padding: .75rem 1rem; }
+  form { max-width: 780px; margin: 0 auto; display: flex; gap: .5rem; align-items: flex-end; }
+  textarea { flex: 1; resize: none; max-height: 200px; padding: .65rem .8rem; font: inherit; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--text); }
+  form button { padding: .65rem 1.1rem; border: 0; border-radius: 10px; background: var(--accent); color: #fff; font: inherit; cursor: pointer; }
+  form button:disabled { opacity: .5; cursor: default; }
+  .note { max-width: 780px; margin: .4rem auto 0; color: var(--muted); font-size: .75rem; }
 </style>
 </head>
 <body>
-<h1>Insurance policy assistant</h1>
-<small>Answers from Contoso Insurance policy documents (fictional). Models through the AI gateway, team <b>claims</b>.</small>
-<form id="f" style="margin-top:1.5rem">
-  <input id="q" placeholder="Is water damage from a burst pipe covered?" required minlength="3" maxlength="1000">
-  <button>Ask</button>
-</form>
-<div id="answer"></div>
-<div id="meta"></div>
+<header>
+  <h1>Contoso AI assistant</h1>
+  <nav role="tablist">
+    <button role="tab" data-mode="assistant" aria-selected="true">Assistant</button>
+    <button role="tab" data-mode="policies" aria-selected="false">Policies</button>
+  </nav>
+  <div id="user"></div>
+</header>
+<main><div id="log"></div></main>
+<footer>
+  <form id="f">
+    <textarea id="q" rows="1" placeholder="Ask anything..." maxlength="4000" required></textarea>
+    <button id="send">Send</button>
+  </form>
+  <div class="note" id="note"></div>
+</footer>
 <script>
-const f = document.getElementById("f"), out = document.getElementById("answer"), meta = document.getElementById("meta");
-f.onsubmit = async (e) => {
-  e.preventDefault(); out.textContent = "..."; meta.textContent = "";
-  const r = await fetch("ask", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ question: document.getElementById("q").value }) });
-  const d = await r.json().catch(() => ({}));
-  if (!r.ok) { out.textContent = `Error ${r.status}: ${d.detail ?? "request failed"}`; return; }
-  out.textContent = d.answer;
-  meta.textContent = `Sources: ${d.sources.map((s, i) => `[${i + 1}] ${s.title} - ${s.section}`).join("; ")} | ${d.tokens} tokens | team remaining ${d.remaining_tokens_per_minute ?? "-"}/min`;
+const HINTS = {
+  assistant: ["<b>Assistant</b> - ask anything: code, tech, writing, analysis.", "Team <b>assistant</b> pays for tokens. Don't paste customer personal data."],
+  policies: ["<b>Policies</b> - answers ONLY from Contoso insurance documents, with sources.", "Try: <i>Is water damage from a burst pipe covered?</i>"],
 };
+const NOTES = { assistant: "General chat - history kept in this tab only. Through the company AI gateway: limits, safety checks, cost per team.", policies: "Fictional documents. Each question is answered independently." };
+const state = { mode: "assistant", history: { assistant: [], policies: [] } };
+const log = document.getElementById("log"), q = document.getElementById("q"), send = document.getElementById("send");
+
+// Markdown -> HTML. Escape FIRST - model output never becomes markup
+const esc = s => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+function md(text) {
+  const blocks = [];
+  let s = esc(text).replace(/```[\w-]*\n?([\s\S]*?)```/g, (_, code) => `\u0000${blocks.push(code.replace(/\n$/, "")) - 1}\u0000`);
+  const inline = t => t.replace(/`([^`]+)`/g, "<code>$1</code>").replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>").replace(/(^|[^*])\*([^*\n]+)\*/g, "$1<i>$2</i>");
+  const out = [];
+  let list = null;
+  const close = () => { if (list) { out.push(`</${list}>`); list = null; } };
+  for (const line of s.split("\n")) {
+    let m;
+    if (/^\u0000\d+\u0000$/.test(line.trim())) { close(); out.push(line.trim()); }
+    else if ((m = line.match(/^#{1,4}\s+(.*)/))) { close(); out.push(`<h4>${inline(m[1])}</h4>`); }
+    else if ((m = line.match(/^\s*[-*]\s+(.*)/))) { if (list !== "ul") { close(); out.push("<ul>"); list = "ul"; } out.push(`<li>${inline(m[1])}</li>`); }
+    else if ((m = line.match(/^\s*\d+[.)]\s+(.*)/))) { if (list !== "ol") { close(); out.push("<ol>"); list = "ol"; } out.push(`<li>${inline(m[1])}</li>`); }
+    else if (line.trim() === "") { close(); }
+    else { close(); out.push(`<p>${inline(line)}</p>`); }
+  }
+  close();
+  return out.join("").replace(/\u0000(\d+)\u0000/g, (_, i) => `<pre><code>${blocks[i]}</code></pre>`);
+}
+
+function add(cls, html) {
+  const el = document.createElement("div");
+  el.className = `msg ${cls}`;
+  el.innerHTML = html;
+  log.append(el);
+  el.scrollIntoView({ block: "end" });
+  return el;
+}
+
+function render() {
+  log.replaceChildren();
+  document.querySelectorAll("nav button").forEach(b => b.setAttribute("aria-selected", b.dataset.mode === state.mode));
+  document.getElementById("note").textContent = NOTES[state.mode];
+  q.placeholder = state.mode === "assistant" ? "Ask anything..." : "Ask about insurance policies...";
+  const h = state.history[state.mode];
+  if (!h.length) log.innerHTML = `<div class="hint">${HINTS[state.mode].map(x => `<p>${x}</p>`).join("")}</div>`;
+  for (const m of h) m.role === "user" ? add("user", esc(m.content)) : add("bot", m.html);
+}
+
+document.querySelectorAll("nav button").forEach(b => b.onclick = () => { state.mode = b.dataset.mode; render(); q.focus(); });
+
+q.addEventListener("input", () => { q.style.height = "auto"; q.style.height = q.scrollHeight + "px"; });
+q.addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); document.getElementById("f").requestSubmit(); } });
+
+document.getElementById("f").onsubmit = async e => {
+  e.preventDefault();
+  const text = q.value.trim(), mode = state.mode, h = state.history[mode];
+  if (!text) return;
+  if (!h.length) log.replaceChildren();
+  q.value = ""; q.style.height = "auto"; send.disabled = true;
+  add("user", esc(text));
+  const pending = add("bot", "<span class='meta'>Thinking...</span>");
+  const history = mode === "assistant" ? h.map(({ role, content }) => ({ role, content })) : [];
+  try {
+    const r = await fetch("ask", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ question: text, mode, history }) });
+    const d = await r.json().catch(() => ({}));
+    if (r.status === 401) { location.reload(); return; } // Session expired - Easy Auth signs in again
+    if (!r.ok) throw new Error(`${r.status}: ${d.detail ?? "request failed"}`);
+    const sources = d.sources.length ? `Sources: ${d.sources.map((s, i) => `[${i + 1}] ${esc(s.title)} - ${esc(s.section)}`).join("; ")} · ` : "";
+    const html = md(d.answer) + `<div class="meta">${sources}${d.tokens} tokens · team ${esc(d.team)}, ${d.remaining_tokens_per_minute ?? "-"} tokens/min left</div>`;
+    pending.innerHTML = html;
+    h.push({ role: "user", content: text }, { role: "assistant", content: d.answer, html });
+  } catch (err) {
+    pending.classList.add("error");
+    pending.textContent = `Error ${err.message}`;
+  } finally {
+    send.disabled = false; q.focus();
+  }
+};
+
+// Easy Auth: signed-in user. Absent locally - no sign-in there
+fetch("/.auth/me").then(r => r.ok ? r.json() : []).then(d => {
+  const name = d[0]?.user_claims?.find(c => c.typ === "name")?.val ?? d[0]?.user_id;
+  if (name) document.getElementById("user").innerHTML = `${esc(name)} · <a href="/.auth/logout">Sign out</a>`;
+}).catch(() => {});
+
+render();
 </script>
 </body>
 </html>

@@ -22,3 +22,13 @@ output "content_safety_endpoint" {
   description = "Content Safety - gateway backend"
   value       = azurerm_cognitive_account.content_safety.endpoint
 }
+
+output "assistant_client_id" {
+  description = "Entra app of AI assistant - Easy Auth & evals token audience"
+  value       = azuread_application.assistant.client_id
+}
+
+output "assistant_object_id" {
+  description = "Entra app object ID - CI sets redirect URI"
+  value       = azuread_application.assistant.object_id
+}

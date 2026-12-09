@@ -1,5 +1,7 @@
 # Tests - RAG app module (mocked Azure, "terraform test" in modules/app)
 
+mock_provider "azapi" {}
+
 mock_provider "azurerm" {
   mock_data "azurerm_subscription" {
     defaults = { id = "/subscriptions/00000000-0000-0000-0000-000000000000" }
@@ -13,6 +15,7 @@ mock_provider "azurerm" {
   }
   mock_resource "azurerm_container_app" {
     defaults = {
+      id       = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.App/containerApps/ca-aigw-rag"
       identity = { principal_id = "00000000-0000-0000-0000-000000000001" }
       ingress  = { fqdn = "ca-aigw-rag.example.azurecontainerapps.io" }
     }
@@ -26,6 +29,7 @@ variables {
   image                      = "ghcr.io/example/rag-app:main"
   gateway_url                = "https://apim.azure-api.net"
   team_key                   = "test-key"
+  assistant_key              = "test-assistant-key"
   search_id                  = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Search/searchServices/srch"
   search_endpoint            = "https://srch.search.windows.net"
   log_analytics_workspace_id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.OperationalInsights/workspaces/log"
@@ -87,6 +91,30 @@ run "vnet" {
   assert {
     condition     = azurerm_container_app_environment.main.infrastructure_subnet_id == var.subnet_id && one(azurerm_container_app_environment.main.workload_profile).workload_profile_type == "Consumption"
     error_message = "Enterprise environment in VNet, still pay per use."
+  }
+}
+
+# Test - Sign-in: employees only, no secret, health probe open
+run "sign_in" {
+  command = apply
+
+  variables {
+    sign_in = { client_id = "00000000-0000-0000-0000-0000000000aa", tenant_id = "00000000-0000-0000-0000-0000000000bb" }
+  }
+
+  assert {
+    condition     = azapi_resource.sign_in[0].body.properties.globalValidation.unauthenticatedClientAction == "RedirectToLoginPage"
+    error_message = "Anonymous users must be sent to Entra login."
+  }
+
+  assert {
+    condition     = !can(azapi_resource.sign_in[0].body.properties.identityProviders.azureActiveDirectory.registration.clientSecretSettingName)
+    error_message = "NO client secret - ID token flow."
+  }
+
+  assert {
+    condition     = azapi_resource.sign_in[0].body.properties.globalValidation.excludedPaths == ["/healthz"]
+    error_message = "ONLY health probe without sign-in."
   }
 }
 

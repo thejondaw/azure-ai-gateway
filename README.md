@@ -12,6 +12,8 @@ Enterprise AI platform on **Microsoft Azure**: one governed entry point to LLMs 
 | Nobody knows AI spend per team | Token metrics per team & model -> chargeback dashboard, budget alerts |
 | Security wants audit & control | Every request through API Management, Policy as code, private network as a flag |
 
+**Company AI assistant** (demo app on the platform): Entra ID sign-in, two modes - **Assistant** (any question: code, tech, writing) and **Policies** (answers from insurance documents with citations). URL in Infrastructure workflow summary.
+
 **Architecture:** [diagrams & features](docs/architecture.md) · **Demo:** [5-minute script](docs/demo.md) · **Decisions:** [ADRs](docs/adr/)
 
 | Mode | What | USD/hour |
@@ -53,7 +55,8 @@ make destroy                                 # Or nightly at 08:00 UTC
 | `make apply` / `make destroy` | Run Infrastructure workflow & follow it |
 | `make rag-data` | RAG index: run indexer job inside environment |
 | `make verify-enterprise` | Enterprise: private only, gateway path works, Policy denies public |
-| `make evals` | RAG evals against live app (promptfoo) |
+| `make app-auth` | Assistant sign-in: Entra redirect URI = current app URL |
+| `make evals` | Evals against live app (promptfoo): assistant, policies, attacks |
 | `make demo` | Teams through gateway, token limit 429, no key = no access |
 | `make apply MODE=enterprise CONFIRM=enterprise` | Private network mode, ~1.13 USD/hour |
 | `make bootstrap-check` / `make bootstrap ALERT_EMAIL=` | One-time Azure & GitHub setup (Ansible), dry run first |
@@ -63,7 +66,7 @@ make destroy                                 # Or nightly at 08:00 UTC
 
 | What | Where |
 | --- | --- |
-| Gateway, RAG app | Infrastructure workflow run summary after `apply` |
+| Gateway, AI assistant | Infrastructure workflow run summary after `apply` |
 | FinOps workbook | Azure portal > Monitor > Workbooks > "AI platform - cost by team" (`rg-aigw-global`) |
 | Token metrics & logs | Log Analytics `log-aigw`: `AppMetrics`, `ApiManagementGatewayLogs`, `ContainerAppConsoleLogs` |
 | Evals result | Infrastructure workflow run summary |
@@ -75,7 +78,7 @@ terraform/live/global/      Bootstrap layer: CI identities, RBAC, logs, budget, 
 terraform/live/prod/        Ephemeral environment - applied by CI
 terraform/modules/          Tested modules (terraform test, mocked Azure)
 config/teams.yaml           Teams & token limits - ONE source for gateway, FinOps, demo
-app/                        RAG demo app (FastAPI) - image in GHCR
+app/                        AI assistant: chat + policies RAG (FastAPI) - GHCR
 data/docs/                  RAG documents (fictional)
 evals/                      promptfoo evals: quality & attacks
 ansible/                    Bootstrap, RAG index, demo, enterprise checks

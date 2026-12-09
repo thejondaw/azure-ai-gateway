@@ -45,3 +45,8 @@ variable "app_team" {
   type        = string
   default     = "claims"
 }
+
+variable "assistant_client_id" {
+  description = "Entra app of AI assistant (global layer) - from repo variable ASSISTANT_CLIENT_ID"
+  type        = string
+}

@@ -1,0 +1,46 @@
+---
+# Assistant sign-in: app URL changes every apply -> set Entra redirect URI. CI runs it after apply
+# CI identity may edit ONLY apps it owns (Graph Application.ReadWrite.OwnedBy). Run: make app-auth
+- name: Assistant sign-in
+  hosts: localhost
+  connection: local
+  gather_facts: false
+
+  vars:
+    resource_group: rg-aigw-prod
+    app_object_id: "{{ lookup('ansible.builtin.env', 'ASSISTANT_OBJECT_ID') or lookup('ansible.builtin.pipe', 'gh variable get ASSISTANT_OBJECT_ID') }}"
+
+  tasks:
+    - name: Find app URL
+      ansible.builtin.command: az containerapp show -g {{ resource_group }} -n ca-aigw-rag --query properties.configuration.ingress.fqdn -o tsv
+      register: fqdn
+      changed_when: false
+
+    - name: Read current redirect URIs
+      ansible.builtin.command: >-
+        az rest --method get --url "https://graph.microsoft.com/v1.0/applications/{{ app_object_id }}?$select=web"
+        --query web.redirectUris -o json
+      register: current
+      changed_when: false
+
+    - name: Set redirect URI
+      ansible.builtin.command:
+        argv:
+          - az
+          - rest
+          - --method
+          - patch
+          - --url
+          - "https://graph.microsoft.com/v1.0/applications/{{ app_object_id }}"
+          - --headers
+          - Content-Type=application/json
+          - --body
+          - "{{ {'web': {'redirectUris': [redirect]}} | to_json }}"
+      when: current.stdout | from_json != [redirect]
+      changed_when: true
+      vars:
+        redirect: "https://{{ fqdn.stdout }}/.auth/login/aad/callback"
+
+    - name: Summary
+      ansible.builtin.debug:
+        msg: "Sign in: https://{{ fqdn.stdout }} - tenant users ONLY"
