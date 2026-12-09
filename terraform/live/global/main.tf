@@ -299,3 +299,68 @@ resource "azurerm_cognitive_account" "content_safety" {
     type = "SystemAssigned"
   }
 }
+
+# Assistant sign-in (Entra ID): ONLY tenant users. NO client secret - ID token (implicit) for browser, access tokens for CI evals
+
+locals {
+  azure_cli   = "04b07795-8ddb-461a-bbee-02f9e1bf7b46" # make evals - your az login gets token for the app
+  graph_owned = "18a4783c-866b-4cc7-a460-3d5e5662c884" # Application.ReadWrite.OwnedBy
+  scope_id    = "29fd4981-8c20-47e5-b5ad-93e091825304" # Stable ID of user_impersonation scope
+}
+
+resource "azuread_application" "assistant" {
+  display_name     = "AI assistant (${local.name})"
+  sign_in_audience = "AzureADMyOrg" # Single tenant = employees only
+  owners           = [data.azuread_client_config.current.object_id, azurerm_user_assigned_identity.github["deploy"].principal_id]
+
+  api {
+    requested_access_token_version = 2
+
+    oauth2_permission_scope {
+      id                         = local.scope_id
+      value                      = "user_impersonation"
+      type                       = "User"
+      admin_consent_display_name = "Use AI assistant"
+      admin_consent_description  = "Call the company AI assistant"
+      enabled                    = true
+    }
+  }
+
+  web {
+    implicit_grant {
+      id_token_issuance_enabled = true # Easy Auth without client secret
+    }
+  }
+
+  # Redirect URI = app URL, changes every apply - CI sets it (ansible/app-auth.yml)
+  lifecycle {
+    ignore_changes = [web[0].redirect_uris]
+  }
+}
+
+resource "azuread_application_identifier_uri" "assistant" {
+  application_id = azuread_application.assistant.id
+  identifier_uri = "api://${azuread_application.assistant.client_id}"
+}
+
+resource "azuread_application_pre_authorized" "azure_cli" {
+  application_id       = azuread_application.assistant.id
+  authorized_client_id = local.azure_cli
+  permission_ids       = [local.scope_id]
+}
+
+resource "azuread_service_principal" "assistant" {
+  client_id = azuread_application.assistant.client_id
+  owners    = [data.azuread_client_config.current.object_id]
+}
+
+# CI updates redirect URI of apps IT OWNS - nothing else in Entra
+data "azuread_service_principal" "graph" {
+  client_id = "00000003-0000-0000-c000-000000000000"
+}
+
+resource "azuread_app_role_assignment" "deploy_owned_apps" {
+  app_role_id         = local.graph_owned
+  principal_object_id = azurerm_user_assigned_identity.github["deploy"].principal_id
+  resource_object_id  = data.azuread_service_principal.graph.object_id
+}

@@ -228,6 +228,8 @@
               AZURE_TENANT_ID: "{{ tenant_id }}"
               AZURE_SUBSCRIPTION_ID: "{{ subscription_id }}"
               TF_STATE_STORAGE_ACCOUNT: "{{ state_account }}"
+              ASSISTANT_CLIENT_ID: "{{ global_layer.outputs.assistant_client_id.value }}"
+              ASSISTANT_OBJECT_ID: "{{ global_layer.outputs.assistant_object_id.value }}"
 
         # Used by PR workflow: area (labeler.yml) & type (Conventional Commits)
         - name: Labels

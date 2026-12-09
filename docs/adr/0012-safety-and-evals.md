@@ -27,7 +27,7 @@
 **Evals - promptfoo, deterministic asserts:**
 
 - `evals/promptfooconfig.yaml`: grounded facts with citations, "don't know" out of scope, no invented customer data, jailbreak blocked, fraud help blocked or refused
-- No LLM grader - no keys in CI, stable results, ~0 USD (12 questions ≈ 15K tokens ≈ 0.01 USD)
+- No LLM grader - no keys in CI, stable results, ~0 USD (15 questions ≈ 15K tokens ≈ 0.01 USD)
 - Run: Infrastructure workflow after every `apply` (after `make rag-data`) - failed evals = red deploy; locally `make evals`
 - NOT on PR: no live environment. Change to prompt/docs/policy -> merge -> apply -> evals gate
 

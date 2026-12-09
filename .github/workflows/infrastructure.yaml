@@ -39,6 +39,9 @@ env:
   ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
   ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
   TF_VAR_subscription_id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+  TF_VAR_assistant_client_id: ${{ vars.ASSISTANT_CLIENT_ID }}
+  ASSISTANT_CLIENT_ID: ${{ vars.ASSISTANT_CLIENT_ID }}
+  ASSISTANT_OBJECT_ID: ${{ vars.ASSISTANT_OBJECT_ID }}
   TF_STATE_STORAGE_ACCOUNT: ${{ vars.TF_STATE_STORAGE_ACCOUNT }}
 
 jobs:
@@ -85,12 +88,13 @@ jobs:
           echo "**$ACTION** \`$NETWORK_MODE\`: $(( ($(date +%s) - start) / 60 )) min" >> "$GITHUB_STEP_SUMMARY"
 
       # After apply: data plane (ADR-0011) & quality gate (ADR-0012). Failed evals = red deploy
-      - name: RAG index
+      - name: RAG index & sign-in
         if: inputs.action == 'apply'
         run: |
           uv venv --quiet --python 3.13 .venv
           uv pip install --quiet --python .venv -r ansible/requirements.txt
           make rag-data
+          make app-auth
 
       - name: Verify enterprise
         if: inputs.action == 'apply' && inputs.network_mode == 'enterprise'

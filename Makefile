@@ -87,7 +87,7 @@ bootstrap: ## One-time Azure & GitHub setup (Owner): make bootstrap ALERT_EMAIL=
 
 .PHONY: plan
 plan: ## Plan prod locally (your az login): make plan [MODE=enterprise]
-	@TF_STATE_STORAGE_ACCOUNT=$$(gh variable get TF_STATE_STORAGE_ACCOUNT) TF_VAR_subscription_id=$$(az account show --query id -o tsv) \
+	@TF_STATE_STORAGE_ACCOUNT=$$(gh variable get TF_STATE_STORAGE_ACCOUNT) TF_VAR_subscription_id=$$(az account show --query id -o tsv) TF_VAR_assistant_client_id=$$(gh variable get ASSISTANT_CLIENT_ID) \
 		NETWORK_MODE=$(MODE) ./scripts/infrastructure.sh plan
 
 .PHONY: apply
@@ -106,11 +106,17 @@ rag-data: ## RAG index: run indexer job inside environment (after apply)
 verify-enterprise: ## Enterprise: PaaS private only, gateway path works, Policy denies public
 	$(ANSIBLE) $(VENV)/ansible-playbook ansible/verify-enterprise.yml
 
+.PHONY: app-auth
+app-auth: ## Assistant sign-in: set Entra redirect URI to current app URL (after apply)
+	$(ANSIBLE) $(VENV)/ansible-playbook ansible/app-auth.yml
+
 .PHONY: evals
-evals: ## RAG evals against live app (promptfoo): grounded, refusals, attacks blocked
+evals: ## Evals against live app (promptfoo): assistant, RAG facts, refusals, attacks blocked
 	@url=$$(az containerapp list -g rg-aigw-prod --query "[0].properties.configuration.ingress.fqdn" -o tsv); \
 	test -n "$$url" || { echo "No app - make apply first"; exit 1; }; \
-	APP_URL=https://$$url PROMPTFOO_DISABLE_TELEMETRY=1 PROMPTFOO_DISABLE_UPDATE=1 \
+	client=$${ASSISTANT_CLIENT_ID:-$$(gh variable get ASSISTANT_CLIENT_ID)}; \
+	APP_URL=https://$$url APP_TOKEN=$$(az account get-access-token --resource "$$client" --query accessToken -o tsv) \
+	PROMPTFOO_DISABLE_TELEMETRY=1 PROMPTFOO_DISABLE_UPDATE=1 \
 	  promptfoo eval -c evals/promptfooconfig.yaml --no-progress-bar --no-cache --no-write
 
 .PHONY: destroy

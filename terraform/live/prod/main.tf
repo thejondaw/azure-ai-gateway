@@ -12,6 +12,8 @@ locals {
   teams   = yamldecode(file("${path.root}/../../../config/teams.yaml"))
 }
 
+data "azurerm_client_config" "current" {}
+
 data "azurerm_resource_group" "prod" {
   name = "rg-${local.name}-prod"
 }
@@ -95,6 +97,8 @@ module "app" {
   image                      = var.app_image
   gateway_url                = module.gateway.gateway_url
   team_key                   = module.gateway.team_keys[var.app_team]
+  assistant_key              = module.gateway.team_keys["assistant"]
+  sign_in                    = { client_id = var.assistant_client_id, tenant_id = data.azurerm_client_config.current.tenant_id }
   search_id                  = local.search.id
   search_endpoint            = "https://${local.search.name}.search.windows.net"
   subnet_id                  = local.lite ? null : module.network[0].subnet_ids["app"]

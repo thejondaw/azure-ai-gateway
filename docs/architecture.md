@@ -11,7 +11,7 @@ flowchart LR
   user((Staff)) --> app
 
   subgraph prod[rg-aigw-prod - ephemeral, nightly destroy]
-    app[RAG app<br/>Container Apps, scale to zero]
+    app[AI assistant<br/>Entra sign-in, scale to zero]
     job[Indexer job]
     apim[API Management Basic v2<br/>token limits, Content Safety, metrics]
     oai1[Azure OpenAI eastus2<br/>priority 1]
@@ -27,7 +27,7 @@ flowchart LR
   end
 
   claims & uw -- team key --> apim
-  app -- claims key --> apim
+  app -- assistant & claims keys --> apim
   job -- claims key --> apim
   app -- managed identity, read --> search
   job -- managed identity, write --> search
@@ -103,6 +103,7 @@ sequenceDiagram
 | Chargeback | Token metrics per team & model x list price -> workbook, burn rate alert, Entra groups read-only | `terraform/modules/finops` |
 | Safety | Content Safety for ALL teams in gateway: jailbreak, injection, harm | [ADR-0012](adr/0012-safety-and-evals.md) |
 | Quality | promptfoo evals after every deploy | `evals/` |
+| Company assistant | Chat for any question + policy RAG, Entra ID sign-in, no secret | `app/`, [ADR-0013](adr/0013-assistant-and-sign-in.md) |
 | Privacy | Logs without prompts (no `GatewayLlmLogs`), no client IP | gateway module |
 | Governance | Policy initiative: regions, models, SKUs, no keys, private in enterprise | `terraform/modules/governance` |
 | Cost guard | Ephemeral prod, nightly destroy, budget 20 USD, free tiers persistent | [ADR-0005](adr/0005-cost.md) |
@@ -113,6 +114,7 @@ sequenceDiagram
 | --- | --- | --- |
 | `claims` | 20 000 | 2 000 000 |
 | `underwriting` | 500 - hits 429 in demo | 100 000 |
+| `assistant` | 30 000 - company chat | 1 000 000 |
 
 New team = 1 block in `config/teams.yaml` -> gateway product & limits, Entra group, dashboard row, burn alert.
 

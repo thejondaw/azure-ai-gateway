@@ -59,6 +59,11 @@ resource "azurerm_container_app" "main" {
     value = var.team_key
   }
 
+  secret {
+    name  = "assistant-key"
+    value = var.assistant_key
+  }
+
   ingress {
     external_enabled = true
     target_port      = 8000
@@ -83,6 +88,11 @@ resource "azurerm_container_app" "main" {
       env {
         name        = "TEAM_KEY"
         secret_name = "team-key"
+      }
+
+      env {
+        name        = "ASSISTANT_KEY"
+        secret_name = "assistant-key"
       }
 
       dynamic "env" {
@@ -168,4 +178,36 @@ resource "azurerm_role_assignment" "indexer" {
   role_definition_id = "${data.azurerm_subscription.current.id}/providers/Microsoft.Authorization/roleDefinitions/${each.value}"
   principal_id       = azurerm_container_app_job.indexer.identity[0].principal_id
   principal_type     = "ServicePrincipal"
+}
+
+# Sign-in: Easy Auth in front of app - unauthenticated users -> Entra login. NO client secret: ID token (browser), bearer token (CI evals)
+resource "azapi_resource" "sign_in" {
+  count = var.sign_in == null ? 0 : 1
+
+  type      = "Microsoft.App/containerApps/authConfigs@2024-03-01"
+  name      = "current"
+  parent_id = azurerm_container_app.main.id
+
+  body = {
+    properties = {
+      platform = { enabled = true }
+      globalValidation = {
+        unauthenticatedClientAction = "RedirectToLoginPage"
+        redirectToProvider          = "azureactivedirectory"
+        excludedPaths               = ["/healthz"]
+      }
+      identityProviders = {
+        azureActiveDirectory = {
+          enabled = true
+          registration = {
+            clientId     = var.sign_in.client_id
+            openIdIssuer = "https://login.microsoftonline.com/${var.sign_in.tenant_id}/v2.0"
+          }
+          validation = {
+            allowedAudiences = [var.sign_in.client_id, "api://${var.sign_in.client_id}"]
+          }
+        }
+      }
+    }
+  }
 }

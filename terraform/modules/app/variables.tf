@@ -66,3 +66,18 @@ variable "subnet_id" {
   type        = string
   default     = null
 }
+
+variable "assistant_key" {
+  description = "Gateway key of team assistant - general chat, own chargeback line"
+  type        = string
+  sensitive   = true
+}
+
+variable "sign_in" {
+  description = "Easy Auth with Entra ID: tenant users ONLY. null = open (tests)"
+  type = object({
+    client_id = string
+    tenant_id = string
+  })
+  default = null
+}

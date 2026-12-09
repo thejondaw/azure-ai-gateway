@@ -16,5 +16,6 @@ Short documents: context, decision, consequences. Not edited after acceptance - 
 | [0010](0010-trunk-based.md) | Branching: trunk-based | Accepted |
 | [0011](0011-ansible.md) | Ansible for configuration & data plane | Accepted |
 | [0012](0012-safety-and-evals.md) | Content Safety in gateway, evals after every deploy | Accepted |
+| [0013](0013-assistant-and-sign-in.md) | Company assistant & Entra ID sign-in | Accepted |
 
 New ADR: copy [template.md](template.md), next number, PR title `docs(adr): ...`.
