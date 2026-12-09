@@ -9,3 +9,5 @@ actionlint = "1.7.12"
 zizmor = "1.33.1"
 shellcheck = "0.12.0"
 uv = "0.13.13" # Python & Ansible venv
+node = "26.14.0"           # promptfoo runtime
+"npm:promptfoo" = "0.127.0" # RAG evals (ADR-0012)

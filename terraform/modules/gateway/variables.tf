@@ -74,3 +74,22 @@ variable "tags" {
   type        = map(string)
   default     = {}
 }
+
+variable "content_safety" {
+  description = "Azure AI Content Safety account - gateway checks chat prompts (Prompt Shields, harm categories)"
+  type = object({
+    id       = string
+    endpoint = string
+  })
+}
+
+variable "harm_threshold" {
+  description = "Block prompts with severity >= this (0-7, EightSeverityLevels) in Hate, SelfHarm, Sexual, Violence"
+  type        = number
+  default     = 4
+
+  validation {
+    condition     = var.harm_threshold >= 0 && var.harm_threshold <= 7
+    error_message = "Threshold 0 (strictest) - 7."
+  }
+}

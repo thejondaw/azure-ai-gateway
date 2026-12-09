@@ -23,6 +23,10 @@ mock_provider "azurerm" {
     defaults = { id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.ApiManagement/service/apim-test/backends/openai" }
   }
 
+  mock_resource "azurerm_api_management_api_operation" {
+    defaults = { operation_id = "chat-completions" }
+  }
+
   mock_resource "azurerm_api_management_api" {
     defaults = { id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.ApiManagement/service/apim-test/apis/azure-openai" }
   }
@@ -44,6 +48,10 @@ variables {
   teams = {
     claims       = { display_name = "Claims", tokens_per_minute = 20000, monthly_quota = 2000000 }
     underwriting = { display_name = "Underwriting", tokens_per_minute = 500, monthly_quota = 100000 }
+  }
+  content_safety = {
+    id       = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.CognitiveServices/accounts/cs"
+    endpoint = "https://cs.cognitiveservices.azure.com/"
   }
 }
 
@@ -95,6 +103,37 @@ run "teams" {
     condition     = strcontains(azurerm_api_management_product_policy.team["claims"].xml_content, "token-quota=\"2000000\" token-quota-period=\"Monthly\"")
     error_message = "Monthly quota must come from variable."
   }
+}
+
+# Test - Chat prompts checked by Content Safety with managed identity
+run "safety" {
+  command = apply
+
+  assert {
+    condition     = strcontains(azurerm_api_management_api_operation_policy.chat_safety.xml_content, "<llm-content-safety backend-id=\"content-safety\" shield-prompt=\"true\">")
+    error_message = "Chat must go through Prompt Shields."
+  }
+
+  assert {
+    condition     = length(regexall("threshold=\"4\"", azurerm_api_management_api_operation_policy.chat_safety.xml_content)) == 4
+    error_message = "All 4 harm categories with threshold from variable."
+  }
+
+  assert {
+    condition     = azapi_resource.content_safety.body.properties.credentials.managedIdentity.resource == "https://cognitiveservices.azure.com"
+    error_message = "Content Safety backend must use managed identity - NO keys."
+  }
+}
+
+# Test - Threshold range
+run "harm_threshold" {
+  command = plan
+
+  variables {
+    harm_threshold = 8
+  }
+
+  expect_failures = [var.harm_threshold]
 }
 
 # Test - Logs WITHOUT personal data

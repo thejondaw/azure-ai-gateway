@@ -17,3 +17,8 @@ output "search_endpoint" {
   description = "RAG index endpoint"
   value       = "https://${azurerm_search_service.main.name}.search.windows.net"
 }
+
+output "content_safety_endpoint" {
+  description = "Content Safety - gateway backend"
+  value       = azurerm_cognitive_account.content_safety.endpoint
+}

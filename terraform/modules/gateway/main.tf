@@ -4,6 +4,7 @@
 locals {
   openai_user       = "5e0bd9bd-7b93-4f28-af87-19fc36ad61bd" # Cognitive Services OpenAI User
   metrics_publisher = "3913510d-42f4-4e42-8a64-420c390055eb" # Monitoring Metrics Publisher
+  cognitive_user    = "a97b65f3-24c7-4388-baec-2e87135dc908" # Cognitive Services User - Content Safety
   pool              = "openai-pool"
 }
 
@@ -107,6 +108,30 @@ resource "azapi_resource" "pool" {
   }
 }
 
+# Content Safety backend: managed identity auth - NOT in azurerm & NOT in ARM schema yet (Microsoft AI-Gateway labs use it the same way)
+resource "azapi_resource" "content_safety" {
+  type                      = "Microsoft.ApiManagement/service/backends@2024-06-01-preview"
+  name                      = "content-safety"
+  parent_id                 = azurerm_api_management.main.id
+  schema_validation_enabled = false
+
+  body = {
+    properties = {
+      description = "Azure AI Content Safety - Prompt Shields & harm categories"
+      protocol    = "http"
+      url         = trimsuffix(var.content_safety.endpoint, "/")
+      credentials = { managedIdentity = { resource = "https://cognitiveservices.azure.com" } }
+    }
+  }
+}
+
+resource "azurerm_role_assignment" "content_safety" {
+  scope              = var.content_safety.id
+  role_definition_id = "${data.azurerm_subscription.current.id}/providers/Microsoft.Authorization/roleDefinitions/${local.cognitive_user}"
+  principal_id       = azurerm_api_management.main.identity[0].principal_id
+  principal_type     = "ServicePrincipal"
+}
+
 # Azure OpenAI-compatible: SDKs work with base URL = gateway, api_key = team subscription key
 resource "azurerm_api_management_api" "openai" {
   name                  = "azure-openai"
@@ -152,6 +177,17 @@ resource "azurerm_api_management_api_policy" "openai" {
   xml_content         = templatefile("${path.module}/policies/api.xml.tftpl", { pool = local.pool, metric_namespace = var.metric_namespace })
 
   depends_on = [azapi_resource.pool]
+}
+
+# Chat ONLY - embeddings carry documents, not user prompts; F0 quota is small
+resource "azurerm_api_management_api_operation_policy" "chat_safety" {
+  api_name            = azurerm_api_management_api.openai.name
+  api_management_name = azurerm_api_management.main.name
+  resource_group_name = var.resource_group_name
+  operation_id        = azurerm_api_management_api_operation.openai["chat-completions"].operation_id
+  xml_content         = templatefile("${path.module}/policies/safety.xml.tftpl", { backend = azapi_resource.content_safety.name, threshold = var.harm_threshold })
+
+  depends_on = [azurerm_role_assignment.content_safety]
 }
 
 # Metrics ON (llm-emit-token-metric needs it). NO bodies - prompts never logged

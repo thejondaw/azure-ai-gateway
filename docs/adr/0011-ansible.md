@@ -22,7 +22,7 @@ No VMs - Ansible's classic job (server configuration) doesn't exist here. But so
 | --- | --- | --- |
 | 2 | `bootstrap.yml` | Providers, state storage, global layer (`community.general.terraform`), GitHub environment, variables, ruleset |
 | 3 | `demo.yml` | Two teams through the gateway, one hits token limit (429) |
-| 5 | `rag-data.yml` | Documents -> Blob, search index, data source, indexer (Entra ID, NO admin keys) |
+| 5 | `rag-data.yml` | Search index, chunks of `data/docs`, embeddings through gateway, upload (Entra ID, NO admin keys). Documents in Git, NOT Blob: Search Free has no managed identity for indexers. CI runs it after apply |
 | 7 | `verify-enterprise.yml` | Public endpoints refuse, Policy denies public access |
 
 - `azure.azcollection` & `community.general` pinned in `ansible/requirements.yml`, Python deps in `.venv` (`make setup`)
