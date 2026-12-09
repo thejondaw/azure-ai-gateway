@@ -58,3 +58,4 @@ New `AIGateway` SKU appears in the ARM SKU list, but pricing page says "coming s
 - `lite` is NOT free: 0.205 USD/hour while the environment is up. 40 dev hours = ~8 USD. Nightly destroy is mandatory
 - Partial hours may bill as full hours - don't apply/destroy many times an hour
 - Provisioning time of v2 to be measured at first apply ("minutes" per docs)
+- **Failover not verified live:** pool & circuit breaker trip on 429/5xx from a model. Global deployments don't enforce small capacity strictly (1K TPM, 20 parallel calls - all 200), so 429 can't be forced on demand. Covered by `terraform test` (pool priorities) & config; a real regional 429/5xx is the only live trigger
