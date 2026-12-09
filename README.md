@@ -12,73 +12,15 @@ Enterprise AI platform on **Microsoft Azure**: one governed entry point to LLMs 
 | Nobody knows AI spend per team | Token metrics per team & model -> chargeback dashboard, budget alerts |
 | Security wants audit & control | Every request through API Management, Policy as code, private network as a flag |
 
-## Status
+**Architecture:** [diagrams & features](docs/architecture.md) · **Demo:** [5-minute script](docs/demo.md) · **Decisions:** [ADRs](docs/adr/)
 
-| Stage | What | State |
+| Mode | What | USD/hour |
 | --- | --- | --- |
-| 1 | Research: tiers, prices, region, ADRs | ✅ |
-| 2 | Repository, CI, bootstrap (Ansible): OIDC, state, Policy, budget | ✅ |
-| 3 | Azure OpenAI + API Management: per-team token limits & metrics | ✅ |
-| 4 | FinOps: cost per team dashboard, alerts | ✅ |
-| 5 | Demo RAG app on Container Apps through the gateway | ✅ |
-| 6 | Content Safety, prompt injection tests, evals in CI | ✅ |
-| 7 | Enterprise mode: VNet, private endpoints, Policy deny | ✅ code, ⏳ live run |
-| 8 | Diagrams, demo script | |
+| `lite` (default) | APIM Basic v2, free tiers, public endpoints with Entra ID ONLY | ~0.21 + tokens |
+| `enterprise` | APIM Standard v2 in VNet, private endpoints, Policy DENY public | ~1.13 + tokens |
+| destroyed | Global layer: logs, FinOps, Policy, free Search & Content Safety | ~0 |
 
-## Gateway
-
-```
-Team app --api-key (team subscription)--> API Management (Basic v2)
-                                            | llm-token-limit per team (TPM + monthly quota)
-                                            | llm-emit-token-metric: Team, Deployment -> App Insights
-                                            | managed identity, NO model keys
-                                            v
-                                   Pool: Azure OpenAI eastus2 (priority 1)
-                                         Azure OpenAI westus3 (priority 2, on 429/5xx - circuit breaker)
-```
-
-| Team | Tokens/min | Tokens/month |
-| --- | --- | --- |
-| `claims` | 20 000 | 2 000 000 |
-| `underwriting` | 500 - hits 429 in demo | 100 000 |
-
-Teams use any Azure OpenAI SDK: endpoint = gateway URL, `api_key` = team subscription key. New team = 1 block in `config/teams.yaml` - gateway limits, Entra group, dashboard & alert follow.
-
-## FinOps
-
-Workbook **AI platform - cost by team** (Azure portal > Monitor > Workbooks, rg-aigw-global):
-
-| Section | Shows |
-| --- | --- |
-| Cost per team | USD = tokens x list price (`token_prices` in global tfvars) |
-| Tokens & cost by team and model | Prompt, cached, completion tokens, share of total |
-| Cost over time | Per team |
-| Monthly quota used | % of team quota - gateway returns 429 at 100% |
-| Requests rejected (429) | Token limit hits per team |
-
-- **Burn rate alert:** team used >= 80% of its daily share (monthly quota / 30) in 24 h - warning BEFORE 429
-- **Access:** Entra groups `grp-aigw-<team>` & `grp-aigw-finance` - read ONLY (dashboard + logs)
-- **Persistent:** global layer - cost history survives nightly destroy
-
-## RAG app
-
-Insurance policy assistant - answers staff questions from policy documents, cites sources.
-
-```
-Browser -> Container App (scale to zero) --team key--> Gateway -> text-embedding-3-small, gpt-4.1-mini
-                    | managed identity (Search Index Data Reader)
-                    v
-           AI Search Free: hybrid search (keywords + vectors) over data/docs
-```
-
-- **Documents:** `data/docs/` - FICTIONAL insurer, `## ` section = chunk. Baked into image; indexer job embeds through gateway & uploads (`make rag-data`)
-- **Image:** GHCR, built by App workflow on main - free (ACR Basic ~5 USD/month)
-- **Tokens** charged to team `claims` (`app_team`) - visible in FinOps workbook
-
-## Safety & evals
-
-- **Gateway Content Safety** (all teams): Prompt Shields + harm categories on every chat call. Blocked = 403 before model, 0 model tokens
-- **Evals** ([evals/](evals/README.md)): 11 promptfoo checks - grounded facts, refusals, attacks blocked. Run after every apply, failed = red deploy (ADR-0012)
+Ephemeral environment, nightly destroy, budget 20 USD/month. Whole project ~14 USD ([ADR-0005](docs/adr/0005-cost.md)).
 
 ## Start
 
@@ -113,35 +55,34 @@ make destroy                                 # Or nightly at 08:00 UTC
 | `make verify-enterprise` | Enterprise: private only, gateway path works, Policy denies public |
 | `make evals` | RAG evals against live app (promptfoo) |
 | `make demo` | Teams through gateway, token limit 429, no key = no access |
-| `make apply MODE=enterprise CONFIRM=enterprise` | Private network mode, ~1.1 USD/hour |
+| `make apply MODE=enterprise CONFIRM=enterprise` | Private network mode, ~1.13 USD/hour |
 | `make bootstrap-check` / `make bootstrap ALERT_EMAIL=` | One-time Azure & GitHub setup (Ansible), dry run first |
 | `make help` | All targets |
 
-## Cost
+## URLs
 
-| Mode | When | USD/hour |
-| --- | --- | --- |
-| `lite` (default) | Development: APIM Basic v2, free tiers, public endpoints with Entra ID ONLY | ~0.21 + tokens |
-| `enterprise` | One demo session: APIM Standard v2, VNet, private endpoints, Policy Deny | ~1.12 + tokens |
-| destroyed | Global layer only | ~0 |
-
-Whole project ~13-14 USD. Budget 20 USD/month with alerts. Details: [ADR-0005](docs/adr/0005-cost.md).
+| What | Where |
+| --- | --- |
+| Gateway, RAG app | Infrastructure workflow run summary after `apply` |
+| FinOps workbook | Azure portal > Monitor > Workbooks > "AI platform - cost by team" (`rg-aigw-global`) |
+| Token metrics & logs | Log Analytics `log-aigw`: `AppMetrics`, `ApiManagementGatewayLogs`, `ContainerAppConsoleLogs` |
+| Evals result | Infrastructure workflow run summary |
 
 ## Map
 
 ```
 terraform/live/global/      Bootstrap layer: CI identities, RBAC, logs, budget, Policy - permanent
 terraform/live/prod/        Ephemeral environment - applied by CI
+terraform/modules/          Tested modules (terraform test, mocked Azure)
+config/teams.yaml           Teams & token limits - ONE source for gateway, FinOps, demo
 app/                        RAG demo app (FastAPI) - image in GHCR
 data/docs/                  RAG documents (fictional)
 evals/                      promptfoo evals: quality & attacks
-config/teams.yaml           Teams & token limits - ONE source for gateway, FinOps, demo
-terraform/modules/          Tested modules (terraform test, mocked Azure)
-ansible/                    Configuration & data plane: bootstrap, later search index & demo data
+ansible/                    Bootstrap, RAG index, demo, enterprise checks
 scripts/                    infrastructure.sh (plan, apply, destroy + purge)
 .github/workflows/          CI, PR hygiene, Infrastructure, Security, Scorecard
 .githooks/                  pre-commit (fmt, secrets), pre-push (make check)
-docs/adr/                   Architecture decisions
+docs/                       Architecture, demo script, ADRs
 ```
 
 ## Tools
@@ -149,13 +90,14 @@ docs/adr/                   Architecture decisions
 | Tool | Role | Driven by |
 | --- | --- | --- |
 | Terraform (azurerm 5) | Azure resources, `terraform test` | `terraform/` |
-| Ansible (azure.azcollection) | Bootstrap, data plane: search index, documents, demo scenarios | `ansible/` |
+| Ansible | Bootstrap, RAG index job, demo & enterprise checks with assertions | `ansible/` |
 | Azure Policy | Guardrails: regions, models, tiers, no keys, private in enterprise | `terraform/modules/governance` |
 | GitHub OIDC | CI -> Azure without secrets: plan (Reader) & deploy identities | `terraform/live/global` |
 | mise | Same tool versions locally & in CI | `mise.toml` |
 | TFLint | Terraform lint (azurerm ruleset) | `.tflint.hcl` |
 | gitleaks, Trivy | Secrets (history & files), IaC | `.gitleaks.toml`, `.trivyignore.yaml`, `trivy.yaml` |
 | Checkov | IaC & workflow security | `.checkov.yaml` |
+| promptfoo | RAG evals after every deploy | `evals/promptfooconfig.yaml` |
 | actionlint, zizmor, shellcheck | Workflows & scripts | - |
 | CodeQL, OpenSSF Scorecard | Workflow SAST, repo posture - `main` & weekly | `.github/workflows/security.yaml` |
 | Renovate | Actions, providers, tools updates | `.github/renovate.json` |
@@ -166,7 +108,8 @@ docs/adr/                   Architecture decisions
 | --- | --- | --- | --- |
 | CI | PR, push to `main` | Path-filtered checks -> ONE required check **CI OK**. Plan lite & enterprise on PR | ~2-3 min |
 | Pull Request | PR | Conventional Commits title, labels | seconds |
-| Infrastructure | Manual (`main`), nightly | `plan`, `apply`, `destroy` + purge soft-deleted | minutes |
+| Infrastructure | Manual (`main`), nightly | `apply` -> RAG index -> (enterprise checks) -> evals; `destroy` + purge | minutes |
+| App | `app/`, `data/docs/` on PR & `main` | RAG image -> GHCR (PR: build only) | ~1 min |
 | Security | Push to `main`, weekly | Full scan, CodeQL | - |
 | Scorecard | Push to `main`, weekly | Supply chain posture | - |
 
