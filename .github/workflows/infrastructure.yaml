@@ -92,6 +92,10 @@ jobs:
           uv pip install --quiet --python .venv -r ansible/requirements.txt
           make rag-data
 
+      - name: Verify enterprise
+        if: inputs.action == 'apply' && inputs.network_mode == 'enterprise'
+        run: make verify-enterprise
+
       - name: Evals
         if: inputs.action == 'apply'
         shell: bash

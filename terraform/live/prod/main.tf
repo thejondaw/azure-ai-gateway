@@ -36,6 +36,12 @@ data "azurerm_cognitive_account" "content_safety" {
   resource_group_name = "rg-${local.name}-global"
 }
 
+# Search & Content Safety: lite - free tiers in global layer (public, Entra ID ONLY), enterprise - own private ones here
+locals {
+  search = local.lite ? { id = data.azurerm_search_service.main.id, name = data.azurerm_search_service.main.name } : { id = azurerm_search_service.private[0].id, name = azurerm_search_service.private[0].name }
+  safety = local.lite ? { id = data.azurerm_cognitive_account.content_safety.id, endpoint = data.azurerm_cognitive_account.content_safety.endpoint } : { id = azurerm_cognitive_account.safety_private[0].id, endpoint = azurerm_cognitive_account.safety_private[0].endpoint }
+}
+
 # New suffix every apply - soft-deleted APIM & OpenAI names never clash (ADR-0008)
 resource "random_string" "suffix" {
   length  = 5
@@ -50,7 +56,7 @@ module "openai" {
   name                          = "${local.name}-${each.value}-${random_string.suffix.result}"
   resource_group_name           = data.azurerm_resource_group.prod.name
   location                      = each.value
-  public_network_access_enabled = local.lite # enterprise: private endpoints, stage 7
+  public_network_access_enabled = local.lite # enterprise: private endpoints ONLY
   deployments                   = var.deployments
   log_analytics_workspace_id    = data.azurerm_log_analytics_workspace.main.id
   tags                          = local.tags
@@ -67,7 +73,8 @@ module "gateway" {
   application_insights_connection_string = data.azurerm_application_insights.main.connection_string
   log_analytics_workspace_id             = data.azurerm_log_analytics_workspace.main.id
   teams                                  = local.teams
-  content_safety                         = { id = data.azurerm_cognitive_account.content_safety.id, endpoint = data.azurerm_cognitive_account.content_safety.endpoint }
+  content_safety                         = { id = local.safety.id, endpoint = local.safety.endpoint }
+  subnet_id                              = local.lite ? null : module.network[0].subnet_ids["apim"]
   tags                                   = local.tags
 
   backends = {
@@ -88,8 +95,9 @@ module "app" {
   image                      = var.app_image
   gateway_url                = module.gateway.gateway_url
   team_key                   = module.gateway.team_keys[var.app_team]
-  search_id                  = data.azurerm_search_service.main.id
-  search_endpoint            = "https://${data.azurerm_search_service.main.name}.search.windows.net"
+  search_id                  = local.search.id
+  search_endpoint            = "https://${local.search.name}.search.windows.net"
+  subnet_id                  = local.lite ? null : module.network[0].subnet_ids["app"]
   log_analytics_workspace_id = data.azurerm_log_analytics_workspace.main.id
   tags                       = local.tags
 
@@ -97,5 +105,67 @@ module "app" {
     SEARCH_INDEX     = "insurance-docs"
     CHAT_DEPLOYMENT  = "gpt-4.1-mini"
     EMBED_DEPLOYMENT = "text-embedding-3-small"
+  }
+}
+
+# Enterprise (ADR-0004): VNet, private endpoints, public access OFF - Policy denies otherwise (tag network-mode)
+
+module "network" {
+  source = "../../modules/network"
+  count  = local.lite ? 0 : 1
+
+  name                = local.name
+  resource_group_name = data.azurerm_resource_group.prod.name
+  location            = var.location
+  tags                = local.tags
+
+  private_endpoints = merge(
+    { for key, account in module.openai : "openai-${key}" => { resource_id = account.id, subresource = "account", zone = "openai" } },
+    {
+      safety = { resource_id = local.safety.id, subresource = "account", zone = "cognitive" }
+      search = { resource_id = local.search.id, subresource = "searchService", zone = "search" }
+    },
+  )
+}
+
+# Free tiers have no private endpoint -> Basic & S0, ephemeral
+resource "azurerm_search_service" "private" {
+  #checkov:skip=CKV_AZURE_208:SLA needs 3 replicas - demo, cost (ADR-0005)
+  #checkov:skip=CKV_AZURE_209:SLA needs 2 replicas - demo, cost (ADR-0005)
+  count = local.lite ? 0 : 1
+
+  name                          = "srch-${local.name}-${random_string.suffix.result}"
+  resource_group_name           = data.azurerm_resource_group.prod.name
+  location                      = var.location
+  sku                           = "basic"
+  local_authentication_enabled  = false
+  public_network_access_enabled = false
+  tags                          = local.tags
+
+  identity {
+    type = "SystemAssigned"
+  }
+}
+
+resource "azurerm_cognitive_account" "safety_private" {
+  #checkov:skip=CKV2_AZURE_22:Customer-managed key - cost (ADR-0005)
+  count = local.lite ? 0 : 1
+
+  name                          = "cs-${local.name}-${random_string.suffix.result}"
+  resource_group_name           = data.azurerm_resource_group.prod.name
+  location                      = var.location
+  kind                          = "ContentSafety"
+  sku_name                      = "S0" # Pay per use: 0.38 USD / 1K text records
+  custom_subdomain_name         = "cs-${local.name}-${random_string.suffix.result}"
+  local_auth_enabled            = false
+  public_network_access_enabled = false
+  tags                          = local.tags
+
+  network_acls {
+    default_action = "Deny"
+  }
+
+  identity {
+    type = "SystemAssigned"
   }
 }

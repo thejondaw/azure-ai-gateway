@@ -1,0 +1,7 @@
+# Allowlist - image gets ONLY these
+*
+!app/requirements.txt
+!app/main.py
+!app/indexer.py
+!app/index.html
+!data/docs/*.md

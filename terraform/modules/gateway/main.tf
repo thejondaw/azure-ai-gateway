@@ -17,8 +17,25 @@ resource "azurerm_api_management" "main" {
   sku_name            = var.sku_name
   tags                = var.tags
 
+  # Outbound integration: inbound stays public (team key), calls to models go through VNet
+  virtual_network_type = var.subnet_id == null ? "None" : "External"
+
+  dynamic "virtual_network_configuration" {
+    for_each = var.subnet_id == null ? [] : [var.subnet_id]
+    content {
+      subnet_id = virtual_network_configuration.value
+    }
+  }
+
   identity {
     type = "SystemAssigned"
+  }
+
+  lifecycle {
+    precondition {
+      condition     = var.subnet_id == null || startswith(var.sku_name, "StandardV2")
+      error_message = "VNet integration needs Standard v2 - Basic v2 has none (ADR-0003)."
+    }
   }
 }
 

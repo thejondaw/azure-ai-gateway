@@ -151,6 +151,33 @@ run "privacy" {
   }
 }
 
+# Test - Enterprise: Standard v2 integrated into VNet
+run "vnet" {
+  command = plan
+
+  variables {
+    sku_name  = "StandardV2_1"
+    subnet_id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet/subnets/snet-apim"
+  }
+
+  assert {
+    condition     = azurerm_api_management.main.virtual_network_type == "External" && azurerm_api_management.main.virtual_network_configuration[0].subnet_id == var.subnet_id
+    error_message = "Enterprise gateway must reach models through VNet."
+  }
+}
+
+# Test - Basic v2 can't join VNet
+run "vnet_basic" {
+  command = plan
+
+  variables {
+    sku_name  = "BasicV2_1"
+    subnet_id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet/subnets/snet-apim"
+  }
+
+  expect_failures = [azurerm_api_management.main]
+}
+
 # Test - Classic tiers rejected
 run "classic_tier" {
   command = plan

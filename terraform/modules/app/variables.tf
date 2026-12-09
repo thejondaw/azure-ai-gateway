@@ -60,3 +60,9 @@ variable "tags" {
   type        = map(string)
   default     = {}
 }
+
+variable "subnet_id" {
+  description = "enterprise: environment in VNet (workload profiles, /27 delegated to Microsoft.App/environments). null = lite"
+  type        = string
+  default     = null
+}
