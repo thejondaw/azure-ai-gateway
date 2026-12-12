@@ -1,5 +1,5 @@
 # Infrastructure: plan | apply | destroy prod. Manual ONLY, from main (Environment prod)
-# Nightly destroy - forgotten environment doesn't cost. Off: variable NIGHTLY_DESTROY=false
+# Nightly destroy 02:00 Chicago - ONLY if something is up. Off: variable NIGHTLY_DESTROY=false
 # "global" layer NOT here - make bootstrap (CI identities & their rights live there)
 name: Infrastructure
 
@@ -20,8 +20,9 @@ on:
         description: Type "enterprise" to apply enterprise mode
         type: string
         default: ""
-  schedule:
-    - cron: "0 8 * * *" # 08:00 UTC = night in US
+  schedule: # 02:00 Chicago = 07:00 UTC summer (CDT) / 08:00 UTC winter (CST). Both fire, job gates by Chicago hour
+    - cron: "0 7 * * *"
+    - cron: "0 8 * * *"
 
 concurrency:
   group: infrastructure-prod
@@ -118,20 +119,46 @@ jobs:
       contents: read
       id-token: write # OIDC -> Azure
     steps:
+      # GitHub delays cron by hours - any run 02:00-11:59 Chicago counts; 2nd run finds nothing to destroy
+      - name: Night in Chicago?
+        id: night
+        run: |
+          hour=$(TZ=America/Chicago date +%-H)
+          if (( hour >= 2 && hour < 12 )); then
+            echo "go=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "${hour}:00 Chicago - not yet" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+
+      # NOT azure/login: identity gone (bootstrap removed) = nothing to destroy, not a failure
       - name: Azure login (OIDC)
-        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
-        with:
-          client-id: ${{ vars.AZURE_CLIENT_ID }}
-          tenant-id: ${{ vars.AZURE_TENANT_ID }}
-          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+        id: login
+        if: steps.night.outputs.go == 'true'
+        env:
+          CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+          TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+          SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+        run: |
+          token=$(curl -fsS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=api://AzureADTokenExchange" | jq -r .value)
+          if out=$(az login --service-principal -u "$CLIENT_ID" --tenant "$TENANT_ID" --federated-token "$token" -o none 2>&1); then
+            az account set -s "$SUBSCRIPTION_ID"
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          elif grep -q AADSTS700016 <<< "$out"; then
+            echo "CI identity not found - Azure setup removed, nothing to destroy" | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "$out" >&2
+            exit 1
+          fi
 
       - name: Check if environment is up
         id: check
+        if: steps.login.outputs.ok == 'true'
         run: |
-          if [ "$(az resource list -g rg-aigw-prod --query 'length(@)' -o tsv)" != 0 ]; then
+          if [ "$(az group exists -n rg-aigw-prod)" = true ] && [ "$(az resource list -g rg-aigw-prod --query 'length(@)' -o tsv)" != 0 ]; then
             echo "up=true" >> "$GITHUB_OUTPUT"
           else
-            echo "prod is down - nothing to destroy"
+            echo "prod is down - nothing to destroy" | tee -a "$GITHUB_STEP_SUMMARY"
           fi
 
       - name: Checkout

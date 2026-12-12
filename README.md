@@ -51,7 +51,7 @@ gh auth login
 make bootstrap-check                          # Dry run
 make bootstrap ALERT_EMAIL=you@example.com   # CI identities, Policy, budget, Entra app, repo variables
 make apply                                   # Environment via CI (lite)
-make destroy                                 # Or nightly at 08:00 UTC
+make destroy                                 # Or nightly 02:00 Chicago, ONLY if up
 ```
 
 ## Commands
@@ -139,7 +139,7 @@ docs/                       Architecture, demo, usage, ADRs
 | Workflow | Trigger | What |
 | --- | --- | --- |
 | CI | PR, push to `main` | All checks + plan -> ONE required check **CI OK** (~2-3 min) |
-| Infrastructure | Manual, nightly | `apply` -> index docs -> (enterprise checks) -> evals; `destroy` |
+| Infrastructure | Manual, nightly 02:00 Chicago | `apply` -> index docs -> (enterprise checks) -> evals; `destroy` |
 | App | `app/` changes | Image -> GHCR |
 | Security, Scorecard | `main`, weekly | Full scan, CodeQL, supply chain |
 
